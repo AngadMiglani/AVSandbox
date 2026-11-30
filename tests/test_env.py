@@ -84,3 +84,22 @@ def test_observation_has_image():
     o = env.observation()
     assert isinstance(o, Observation) and isinstance(o.state, CarState)
     np.testing.assert_array_equal(o.image, obs["image"])
+
+
+def test_keyboard_controller_ramps_steering():
+    import importlib.util
+    import pathlib
+
+    path = pathlib.Path(__file__).parents[1] / "scripts" / "run_manual.py"
+    spec = importlib.util.spec_from_file_location("run_manual", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    c = mod.KeyboardController(dt=0.05, steer_rate=4.0, max_throttle=0.6)
+    a = c.update(left=True, right=False, up=True, down=False, brake=False)
+    np.testing.assert_allclose(a, [0.2, 0.6])
+    for _ in range(10):
+        a = c.update(True, False, False, False, False)
+    assert a[0] == 1.0 and a[1] == 0.0
+    a = c.update(False, True, False, True, False)
+    np.testing.assert_allclose(a, [0.8, -0.6])
+    assert c.update(False, False, True, False, True)[1] == 0.0  # brake overrides throttle
