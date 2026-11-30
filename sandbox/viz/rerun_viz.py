@@ -156,10 +156,14 @@ class RerunViz:
         if info.get("reached"):
             self.log_event("goal reached")
 
-    def log_plan(self, plan, car: CarParams, safety_info: dict | None = None, max_drawn: int = 128):
+    def log_plan(self, plan, car: CarParams, safety_info: dict | None = None, max_drawn: int = 128,
+                 reference_states: np.ndarray | None = None):
         """Every imagined candidate path colored by cost, the chosen plan highlighted, cost breakdown.
 
-        Works for any DynamicsModel that predicts states; video-only models are drawn in Phase 5.
+        reference_states: (H, D) the chosen plan rolled through the true physics. When the planner
+        uses a learned model, the gap between this and the chosen (imagined) path is the model's
+        error, live. Works for any DynamicsModel that predicts states; video-only models are
+        drawn in Phase 5.
         """
         from sandbox.goals.geometry import body_centers
 
@@ -184,6 +188,13 @@ class RerunViz:
             rr.log("world/plan/chosen", rr.LineStrips2D([_v(body_centers(plan.plan_states, car))],
                                                         colors=[(20, 90, 230)], radii=0.02, draw_order=45,
                                                         labels=[f"{plan.chose} cost={plan.plan_cost:.1f}"]))
+        if reference_states is not None:
+            ref = body_centers(reference_states, car)
+            rr.log("world/plan/true_physics", rr.LineStrips2D([_v(ref)], colors=[(20, 20, 20)], radii=0.008,
+                                                               draw_order=46, labels=["true physics"]))
+            if plan.plan_states is not None:
+                gap = np.linalg.norm(body_centers(plan.plan_states, car) - ref, axis=-1)
+                self.log_scalars("planner", model_error_2s_m=float(gap[-1]), model_error_1s_m=float(gap[len(gap) // 2]))
         self.log_scalars("cost", total=plan.plan_cost, **plan.plan_terms)
         n = len(sc.total)
         self.log_scalars("planner", plan_ms=plan.plan_time * 1000.0,

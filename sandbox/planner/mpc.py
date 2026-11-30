@@ -43,6 +43,14 @@ class PlanResult:
     sources: np.ndarray  # (N,) candidate source labels (see CandidateSampler.sample)
     chose: str  # "best_sample" | "mppi_blend"
     plan_time: float  # seconds
+    obs: Observation | None = None  # what the plan was made from
+    pending: np.ndarray | None = None  # in-flight commands prepended before imagining
+
+    def applied_sequence(self) -> np.ndarray:
+        """(H, 2) commands the car will actually apply if this plan is followed (pending first)."""
+        if self.pending is None or len(self.pending) == 0:
+            return self.plan
+        return np.concatenate([self.pending, self.plan[: len(self.plan) - len(self.pending)]])
 
 
 class MPCPlanner:
@@ -80,6 +88,7 @@ class MPCPlanner:
 
     def plan(self, obs: Observation, goal: Goal) -> PlanResult:
         t0 = time.perf_counter()
+        pending = self.pending.copy()
         cands, sources = self.sampler.sample(self.nominal)
         roll = self.imagine(obs, cands)
         s0 = None if obs.state is None else obs.state.to_array()
@@ -108,4 +117,4 @@ class MPCPlanner:
         # Warm start: shift the chosen plan one step, repeat the last action.
         self.nominal = np.concatenate([plan[1:], plan[-1:]], axis=0)
         return PlanResult(plan[0].copy(), plan, plan_states, plan_cost, plan_terms, cands, roll, sc, sources, chose,
-                          time.perf_counter() - t0)
+                          time.perf_counter() - t0, obs, pending)

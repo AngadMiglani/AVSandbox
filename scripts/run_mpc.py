@@ -7,6 +7,7 @@ plan, the executed trail, and the cost breakdown over time.
 Examples:
   python scripts/run_mpc.py --room dead_end
   python scripts/run_mpc.py --room living_room --method random
+  python scripts/run_mpc.py --room dead_end --model mlp           # plan with the learned model
   python scripts/run_mpc.py --room doorway --goal 7 4
   python scripts/run_mpc.py --room living_room --goal-object blue_backpack
   python scripts/run_mpc.py --room random --episodes 5          # new random room + task each episode
@@ -36,6 +37,7 @@ def parse_args():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--room", default="dead_end", help=f"one of {list_rooms()} or 'random'")
     ap.add_argument("--method", default="mppi", choices=["mppi", "random"])
+    ap.add_argument("--model", default="bicycle", help="dynamics model: bicycle | mlp | path/to/model.npz")
     ap.add_argument("--n", type=int, default=64, help="candidates per step")
     ap.add_argument("--horizon", type=int, default=40, help="steps (20 Hz), 40 = 2 s")
     ap.add_argument("--goal", type=float, nargs=2, metavar=("X", "Y"))
@@ -58,7 +60,14 @@ def main():
     env = RCCarEnv(args.room, car_params=car, max_steps=900)
     mpc = MPCConfig(method=args.method, sampler=SamplerConfig(n_candidates=args.n, horizon=args.horizon),
                     delay_steps=car.delay_steps)
-    agent = Agent(env, BicycleDynamics(car), mpc, rng=rng)
+    truth = BicycleDynamics(CarParams())  # true physics (noise-free) for the overlay
+    if args.model == "bicycle":
+        model = truth
+    else:
+        from sandbox.dynamics.learned_state import DEFAULT_PATH, LearnedStateDynamics
+
+        model = LearnedStateDynamics(DEFAULT_PATH if args.model == "mlp" else args.model)
+    agent = Agent(env, model, mpc, rng=rng)
 
     viz = None
     if not args.no_rerun:
@@ -100,7 +109,10 @@ def main():
             if viz:
                 # Plans are logged at the step they were made, alongside the state they started from.
                 viz.log_step(env, action, info)
-                viz.log_plan(plan, car, sinfo)
+                ref = None
+                if model is not truth:  # overlay where the true physics says the chosen plan goes
+                    ref = truth.predict(plan.obs, plan.applied_sequence()[None]).states[0]
+                viz.log_plan(plan, car, sinfo, reference_states=ref)
             if not args.fast:
                 time.sleep(max(0.0, car.dt - (time.perf_counter() - t0)))
             if win:
