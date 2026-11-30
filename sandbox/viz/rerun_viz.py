@@ -16,6 +16,9 @@ Entity tree:
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import numpy as np
 import rerun as rr
 import rerun.blueprint as rrb
@@ -58,9 +61,15 @@ def blueprint() -> rrb.Blueprint:
 
 class RerunViz:
     def __init__(self, app_id: str = "rc_sandbox", spawn: bool = True, save_path: str | None = None):
-        rr.init(app_id, spawn=spawn and save_path is None)
+        rr.init(app_id)
         if save_path:
             rr.save(save_path, default_blueprint=blueprint())
+            return
+        if spawn:
+            # The viewer ships with rerun-sdk next to this interpreter; find it even if the venv
+            # isn't activated (i.e. not on PATH).
+            exe = Path(sys.executable).parent / "rerun"
+            rr.spawn(executable_path=str(exe) if exe.exists() else None, default_blueprint=blueprint())
         else:
             rr.send_blueprint(blueprint())
         self._room: Room | None = None
