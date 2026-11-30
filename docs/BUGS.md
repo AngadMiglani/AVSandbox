@@ -1,0 +1,190 @@
+# Bug log
+
+Every bug found and fixed in this repo, newest first. Each entry records what was seen, why it
+happened, what changed, and how the fix was checked, so the same mistake isn't made twice
+when the dynamics model is swapped (learned MLP, Cosmos 3, real car).
+
+Add an entry for every fix. Template at the bottom.
+
+| # | Date | Area | Bug | Commit |
+|---|---|---|---|---|
+| 7 | 2026-11-30 | planner / cost-to-go | Car parks on the wrong side of a thin wall from the goal | `37f4f50` |
+| 6 | 2026-11-30 | planner / goals | Car parks forever short of a goal clicked inside or against a wall | `4b8db6e` |
+| 5 | 2026-11-30 | planner / scorer | Car freezes when it starts inside the collision safety margin | `d8ca768` |
+| 4 | 2026-11-30 | planner | Planner ignores the one-step actuation delay, clips obstacles | `aed3104` |
+| 3 | 2026-11-30 | viz | `run_manual.py` crashes: Rerun viewer not found | `86cbe83` |
+| 2 | 2026-11-30 | env / camera | Overflow warning from shading columns where the ray hits nothing | `fd192f5` |
+| 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
+
+---
+
+## 7. Car parks on the wrong side of a thin wall from the goal
+
+**Seen:** In `run_mpc.py --click` (dead_end), a goal clicked just inside the U-trap, under
+its top arm. The car drove to the spot directly *above* the arm and stopped there, on the
+other side of the wall from the goal (user screenshot).
+
+**Cause:** `GoalField` (the geodesic cost-to-go in `planner/costmap.py`) is built by seeding
+cells near the goal and then flooding outward through drivable space. The seed step gave
+*every* free cell within 0.5 m of the goal its straight-line distance, without checking
+whether a wall was in between. The cell above the 10 cm wall was 0.57 m from the goal in a
+straight line (inside the seed radius), so it was seeded with ~0.6 m, while the real drive
+around the trap is ~3 m. The planner saw that spot as "basically at the goal" and parked.
+
+**Fix:** Seed cells must have line of sight to the goal: sample the segment from the cell
+to the goal and require it to be clear of every solid (the target object itself excluded
+for object goals). Also, the outward extension into near-wall cells (too close for the
+car's center) no longer passes through solids, so it can't carry values across a wall.
+
+**Verified:** The spot above the wall now reads 3.0 m (was 0.59). The screenshot scenario
+reaches the goal in 6.6 s. 90 clicked goals within 30 cm of walls/objects across all 6 rooms:
+90/90 reached, no collisions. 50-run eval unchanged (100% / 100%).
+
+**Regression test:** `tests/test_planner.py::test_goal_field_does_not_leak_through_walls`
+
+**Lesson:** Any "near the goal, use straight-line distance" shortcut needs a visibility
+check. Thin walls are exactly where straight-line and drivable distance disagree most.
+
+---
+
+## 6. Car parks forever short of a goal clicked inside or against a wall
+
+**Seen:** In `run_mpc.py --click`, clicking near a wall (or inside a solid, e.g. the corner
+room's inner block) made the car drive close and then sit still. Simulated: 62/72 random
+clicks reached.
+
+**Cause:** Those goals can't be satisfied. The car is 20 cm wide, so its body center can't
+get within the 0.3 m tolerance of a point a few cm from a wall, and a point inside a solid
+is unreachable outright. Every candidate that got closer was a predicted collision (huge
+cost) or paid the proximity cost, so standing still had the lowest total cost. The planner
+was doing the right thing given an impossible goal.
+
+**Fix:** `snap_goal()` in `planner/costmap.py`. A point goal is moved to the nearest grid
+cell where the car (a) fits at any heading (body center at least disc radius + 0.13 m from
+every solid) and (b) is connected to the car through drivable space. Goals already in such
+a spot are left exactly as given. `run_mpc.py` applies it to clicks and `--goal`, draws the
+original click as a gray X with a line to the moved goal, and logs how far it moved.
+
+**Verified:** 72/72 random clicks reached (was 62/72).
+
+**Regression test:** `tests/test_planner.py::test_snap_goal_makes_unreachable_clicks_reachable`
+(inside a solid, 6 cm from a wall, touching a box) and `test_snap_goal_leaves_open_goals_alone`.
+
+**Lesson:** Validate goals against what the car can physically do before handing them to
+the planner. Phase 6 (language goals) will need the same treatment for object/relation goals.
+
+---
+
+## 5. Car freezes when it starts inside the collision safety margin
+
+**Seen:** One of the 50 eval tasks (task 29, corridor) failed for *both* planners at the
+same moment: the car never moved, then noise drifted it into the blue bin.
+
+**Cause:** The scorer checks collisions with a conservative 3-disc cover of the car (discs
+contain the body rectangle, so they stick out ~2 cm at the corners). The sampled start pose
+had the car crosswise in the corridor, 1.4 cm inside that disc margin of the bin but not
+actually touching it. Every candidate was therefore "colliding" from step 0, all plans had
+the same huge collision cost, and the planner had no signal for which way was out.
+
+**Fix (two parts):**
+1. Scorer: if the car already starts inside the margin, a future only counts as a collision
+   if it goes *deeper* than the starting clearance (`Scorer.score(..., start_state=...)`).
+   Noise can push the car into the margin mid-run too, so this matters beyond this one task.
+2. `sample_start_goal()`: starts must clear the disc cover by 3 cm, so eval tasks don't
+   begin in a pose the planner considers invalid.
+
+**Verified:** Eval went from 98% / 98% to 100% / 100%. The original bad start (before the
+sampler change) now succeeds with the scorer fix alone.
+
+**Regression test:** `tests/test_planner.py::test_escapes_when_starting_inside_margin`
+
+**Lesson:** Conservative collision checks need an "already violating" mode, or the
+optimizer loses its gradient exactly when it's in trouble. The safety filter got the same
+rule (only intervene if the action makes clearance worse).
+
+---
+
+## 4. Planner ignores the one-step actuation delay, clips obstacles
+
+**Seen:** Random-shooting MPC hit the blue bin in `corridor` at ~0.9 m/s even though its
+chosen plans were predicted collision-free a step earlier. The emergency stop fired three
+times but too late.
+
+**Cause:** The env applies each command one step late (`CarParams.delay_steps = 1`, like a
+real RC car's latency). The planner imagined its first action taking effect immediately, so
+every imagined future was one step off from what actually happened. Plans that skimmed
+obstacles were really slightly closer than predicted.
+
+**Fix:** Delay compensation in the planner, not in the dynamics model (so it works for any
+model, including Cosmos and the real car). `MPCPlanner` keeps the commands already sent but
+not yet applied (`pending`) and prepends them to every candidate before imagining
+(`MPCPlanner.imagine`). The safety filter's emergency check does the same.
+
+**Verified:** Both planners went from failing corridor to 18/18 (6 rooms x 3 seeds). With
+noise off, the imagined future of a candidate matches the env's actual trajectory exactly.
+
+**Regression test:** `tests/test_planner.py::test_delay_compensation_predicts_true_future`
+
+**Lesson:** When imagined futures and reality disagree, check timing alignment before
+blaming the model. This will matter again with learned models and Cosmos (frame timing).
+
+---
+
+## 3. `run_manual.py` crashes: Rerun viewer not found
+
+**Seen:** `RuntimeError: Failed to find Rerun Viewer executable in PATH` when running
+`.venv/bin/python scripts/run_manual.py` without activating the venv.
+
+**Cause:** `rerun-sdk` installs the viewer binary at `.venv/bin/rerun`, which is only on
+PATH when the venv is activated. `rr.init(..., spawn=True)` looks it up on PATH.
+
+**Fix:** `RerunViz` spawns the viewer with an explicit `executable_path` pointing next to
+the running interpreter (`Path(sys.executable).parent / "rerun"`) when it exists.
+
+**Verified:** Launched from an unactivated shell; viewer and driver both start.
+
+---
+
+## 2. Overflow warning from shading columns where the ray hits nothing
+
+**Seen:** `RuntimeWarning: overflow encountered in multiply` from `camera.py` during rendering.
+
+**Cause:** For pixel columns where a ray hit no circle, the hit distance was `inf`, so the
+hit point and surface normal became inf/NaN; `nan_to_num` turned that into ~1e308 shading
+values, which overflowed when multiplied by colors. Those columns were masked out, so the
+image was fine, but the arithmetic wasn't.
+
+**Fix:** Compute circle hit points only where the hit is finite, and replace invalid
+distances with a dummy value before computing depth/fog.
+
+**Verified:** Renders with warnings promoted to errors (`python -W error`).
+
+---
+
+## 1. `hallway_rooms` doorway overlaps a dividing wall
+
+**Seen:** While writing the layout: the second doorway (x 5.2–6.1) straddled the room
+divider at x = 6.0, leaving a 0.75 m door into one room and a 5 cm sliver into the next.
+
+**Cause:** Hand-placed wall coordinates in `configs/rooms/hallway_rooms.yaml`.
+
+**Fix:** Re-placed the hallway wall segments so each door (~0.85–0.95 m) opens into exactly
+one room; door spans are commented in the YAML.
+
+**Regression test:** `tests/test_rooms_drivable.py` drives every room start-to-goal with an
+A* + pure-pursuit tracker and zero collisions, so a broken layout fails CI.
+
+---
+
+## Template
+
+```markdown
+## N. <one-line symptom>
+
+**Seen:** what happened, where, how it was noticed.
+**Cause:** the actual root cause (not the symptom).
+**Fix:** what changed and where (files / functions).
+**Verified:** numbers before -> after, scenarios run.
+**Regression test:** `tests/...::test_name` (every fix should have one).
+**Lesson:** (optional) what to watch for elsewhere.
+```

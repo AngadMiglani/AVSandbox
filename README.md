@@ -6,6 +6,9 @@ action of the best one, replan (MPC). The dynamics model sits behind one interfa
 (`sandbox/dynamics/base.py`) so the hand-written bicycle model, a learned MLP, NVIDIA Cosmos 3,
 or a real car can be swapped in without touching the planner, scorer, or visualizer.
 
+Docs: [docs/SPEC.md](docs/SPEC.md) (build spec), [docs/BUGS.md](docs/BUGS.md) (every bug fixed and why),
+[AGENTS.md](AGENTS.md) (guide for coding agents; `CLAUDE.md` imports it).
+
 ## Status
 
 | Phase | What | State |
