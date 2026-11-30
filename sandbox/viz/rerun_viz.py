@@ -8,9 +8,11 @@ Entity tree:
   world/goal          goal marker
   world/car           car outline + heading arrow
   world/trail         executed path
-  world/plan/...      (Phase 2) candidate / best paths
+  world/plan/...      imagined candidate paths (colored by cost) and the chosen plan
   camera/image        first-person frame
-  plots/...           scalar signals over time
+  plots/signals/...   car state and commands over time
+  plots/cost/...      cost breakdown of the chosen plan over time
+  plots/planner/...   planning time, fraction of collision-free candidates
   events              text log (collisions, goal reached, ...)
 """
 
@@ -49,9 +51,11 @@ def blueprint() -> rrb.Blueprint:
             rrb.Spatial2DView(origin="/world", name="Top-down", background=[235, 235, 238]),
             rrb.Vertical(
                 rrb.Spatial2DView(origin="/camera", name="First-person camera"),
-                rrb.TimeSeriesView(origin="/plots", name="Signals"),
+                rrb.Tabs(rrb.TimeSeriesView(origin="/plots/signals", name="Signals"),
+                         rrb.TimeSeriesView(origin="/plots/planner", name="Planner")),
+                rrb.TimeSeriesView(origin="/plots/cost", name="Chosen plan: cost breakdown"),
                 rrb.TextLogView(origin="/events", name="Events"),
-                row_shares=[3, 3, 1],
+                row_shares=[3, 2, 2, 1],
             ),
             column_shares=[3, 2],
         ),
@@ -130,10 +134,10 @@ class RerunViz:
         if image is not None:
             rr.log("camera/image", rr.Image(image))
 
-    def log_scalars(self, **values: float):
+    def log_scalars(self, group: str = "signals", **values: float):
         for k, v in values.items():
             if v is not None:
-                rr.log(f"plots/{k}", rr.Scalars(float(v)))
+                rr.log(f"plots/{group}/{k}", rr.Scalars(float(v)))
 
     def log_event(self, text: str, level: str = "INFO"):
         rr.log("events", rr.TextLog(text, level=level))
@@ -151,3 +155,38 @@ class RerunViz:
             self.log_event(f"collision with {', '.join(info['collision_objects'])}", "WARN")
         if info.get("reached"):
             self.log_event("goal reached")
+
+    def log_plan(self, plan, car: CarParams, safety_info: dict | None = None, max_drawn: int = 128):
+        """Every imagined candidate path colored by cost, the chosen plan highlighted, cost breakdown.
+
+        Works for any DynamicsModel that predicts states; video-only models are drawn in Phase 5.
+        """
+        from sandbox.goals.geometry import body_centers
+
+        roll, sc = plan.rollout, plan.score
+        if roll.states is not None:
+            paths = body_centers(roll.states, car)[:max_drawn]  # (N, H, 2)
+            cost = sc.total[:max_drawn]
+            ok = ~sc.collides[:max_drawn]
+            colors = np.zeros((len(cost), 4), dtype=np.uint8)
+            if ok.any():
+                # rank-normalize among collision-free candidates: green (best) -> orange (worst)
+                rank = np.argsort(np.argsort(cost[ok])) / max(ok.sum() - 1, 1)
+                g = np.array([40, 180, 90]), np.array([245, 150, 40])
+                colors[ok, :3] = ((1 - rank)[:, None] * g[0] + rank[:, None] * g[1]).astype(np.uint8)
+                colors[ok, 3] = (200 - 120 * rank).astype(np.uint8)
+            colors[~ok] = (220, 50, 50, 45)
+            rr.log("world/plan/candidates", rr.LineStrips2D([_v(p) for p in paths], colors=colors, radii=0.006,
+                                                            draw_order=20))
+        else:
+            rr.log("world/plan/candidates", rr.Clear(recursive=False))
+        if plan.plan_states is not None:
+            rr.log("world/plan/chosen", rr.LineStrips2D([_v(body_centers(plan.plan_states, car))],
+                                                        colors=[(20, 90, 230)], radii=0.02, draw_order=45,
+                                                        labels=[f"{plan.chose} cost={plan.plan_cost:.1f}"]))
+        self.log_scalars("cost", total=plan.plan_cost, **plan.plan_terms)
+        n = len(sc.total)
+        self.log_scalars("planner", plan_ms=plan.plan_time * 1000.0,
+                         collision_free_frac=float((~sc.collides).sum()) / max(n, 1))
+        if safety_info and safety_info.get("emergency_stop"):
+            self.log_event("safety filter: emergency stop", "WARN")
