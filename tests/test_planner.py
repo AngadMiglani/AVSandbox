@@ -125,3 +125,20 @@ def test_snap_goal_makes_unreachable_clicks_reachable(room_name, click, start):
     agent = Agent(env, BicycleDynamics(CAR), rng=np.random.default_rng(0))
     r = run_episode(env, agent, seed=0, reset_options={"start": (*start, 0.0), "goal": Goal(tuple(g))})
     assert r.success, r
+
+
+def test_goal_field_does_not_leak_through_walls():
+    """Regression (user screenshot): goal just inside the U-trap's top arm, car parked above it.
+
+    The field used to seed every cell within 0.5 m of the goal with its straight-line distance,
+    including cells on the far side of the 10 cm wall, so the car 'arrived' behind the wall.
+    """
+    room = load_room("dead_end")
+    goal = Goal((4.18, 3.43))  # inside the trap, 0.27 m below the top arm
+    f = GoalField(room, goal, CAR)
+    above_wall = np.array([4.15, 4.0])  # 0.57 m away in a straight line, ~3 m to drive
+    assert f(above_wall) > 2.5
+    env = RCCarEnv("dead_end", use_camera=False)
+    agent = Agent(env, BicycleDynamics(CAR), rng=np.random.default_rng(0))
+    r = run_episode(env, agent, seed=0, reset_options={"start": (3.75, 4.05, -0.17), "goal": goal})
+    assert r.success, r

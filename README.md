@@ -95,8 +95,8 @@ reachable goal at least 1.5 m away. Results go to `outputs/eval/`. Current numbe
 
 | planner / dynamics | runs | success | collision | timeout | time to goal (s) | plan ms (mean / max) |
 |---|---|---|---|---|---|---|
-| mppi / bicycle | 50 | 100% | 0% | 0% | 6.6 | 3.7 / 45.0 |
-| random / bicycle | 50 | 100% | 0% | 0% | 6.4 | 2.7 / 41.5 |
+| mppi / bicycle | 50 | 100% | 0% | 0% | 6.6 | 3.8 / 50.8 |
+| random / bicycle | 50 | 100% | 0% | 0% | 6.4 | 2.9 / 68.6 |
 
 The max planning time is the first step of each episode, which builds the goal's cost-to-go field.
 
