@@ -1,0 +1,10 @@
+# L-shaped hallway: drive along the bottom leg, turn the corner, go up the left leg.
+name: corner
+size: [5.0, 5.0]
+walls:
+  - {name: inner_block, center: [3.3, 3.3], size: [3.4, 3.4]}
+objects:
+  - {name: yellow_box, shape: box, center: [0.35, 0.35], size: [0.4, 0.4], yaw: 0.785, color: yellow, height: 0.3}
+  - {name: red_backpack, shape: circle, center: [1.25, 2.6], radius: 0.16, color: red, height: 0.35}
+start: [4.4, 0.8, 3.14159]
+goal: {target: [0.8, 4.4]}

@@ -1,0 +1,12 @@
+# Two rooms joined by a single doorway.
+name: doorway
+size: [8.0, 5.0]
+walls:
+  - {name: divider_south, center: [4.0, 1.0], size: [0.1, 2.0]}
+  - {name: divider_north, center: [4.0, 3.85], size: [0.1, 2.3]}
+objects:
+  - {name: purple_crate, shape: box, center: [2.0, 3.5], size: [0.5, 0.5], color: purple, height: 0.4}
+  - {name: orange_bin, shape: circle, center: [5.5, 1.5], radius: 0.18, color: orange, height: 0.4}
+  - {name: red_backpack, shape: circle, center: [6.8, 3.9], radius: 0.16, color: red, height: 0.35}
+start: [1.0, 1.0, 0.5]
+goal: {target: [6.5, 2.5]}

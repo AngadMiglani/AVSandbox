@@ -1,0 +1,26 @@
+[project]
+name = "rc-sandbox"
+version = "0.1.0"
+description = "RC car world-model sandbox: MPC over swappable dynamics models with live visualization"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "gymnasium>=1.0",
+    "pyyaml>=6.0",
+    "pillow>=10.0",
+    "rerun-sdk>=0.22",
+]
+
+[project.optional-dependencies]
+manual = ["pygame>=2.6"]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["sandbox*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

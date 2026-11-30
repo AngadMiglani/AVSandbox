@@ -1,0 +1,12 @@
+# A U-shaped trap opens toward the start; driving straight at the goal leads into it.
+name: dead_end
+size: [7.0, 5.0]
+walls:
+  - {name: trap_back, center: [4.5, 2.5], size: [0.1, 2.6]}
+  - {name: trap_top, center: [3.7, 3.75], size: [1.6, 0.1]}
+  - {name: trap_bottom, center: [3.7, 1.25], size: [1.6, 0.1]}
+objects:
+  - {name: white_box, shape: box, center: [1.5, 4.3], size: [0.5, 0.4], color: white, height: 0.3}
+  - {name: blue_backpack, shape: circle, center: [5.8, 0.8], radius: 0.16, color: blue, height: 0.35}
+start: [1.0, 2.5, 0.0]
+goal: {target: [6.0, 2.5]}

@@ -1,0 +1,9 @@
+# Long corridor with obstacles that narrow the path.
+name: corridor
+size: [8.0, 1.6]
+objects:
+  - {name: brown_box, shape: box, center: [2.5, 0.35], size: [0.5, 0.7], color: brown, height: 0.3}
+  - {name: blue_bin, shape: circle, center: [4.3, 1.15], radius: 0.18, color: blue, height: 0.4}
+  - {name: green_crate, shape: box, center: [6.0, 0.4], size: [0.4, 0.4], yaw: 0.4, color: green, height: 0.4}
+start: [0.4, 0.8, 0.0]
+goal: {target: [7.4, 0.8]}

@@ -1,0 +1,17 @@
+# Hallway with three side rooms; goal is inside the far room.
+name: hallway_rooms
+size: [9.0, 6.0]
+walls:
+  # hallway runs along y in [0, 1.8]; rooms above, separated by walls with doors
+  - {name: hall_wall_1, center: [1.05, 1.85], size: [2.1, 0.1]}   # door 1: x 2.1-2.95
+  - {name: hall_wall_2, center: [4.0, 1.85], size: [2.0, 0.1]}   # door 2: x 5.0-5.95
+  - {name: hall_wall_3, center: [7.95, 1.85], size: [2.1, 0.1]}  # door 3: x 6.05-6.9
+  - {name: room_div_1, center: [3.0, 3.9], size: [0.1, 4.1]}
+  - {name: room_div_2, center: [6.0, 3.9], size: [0.1, 4.1]}
+objects:
+  - {name: yellow_crate, shape: box, center: [1.5, 4.5], size: [0.5, 0.5], color: yellow, height: 0.4}
+  - {name: green_bin, shape: circle, center: [4.5, 4.8], radius: 0.18, color: green, height: 0.4}
+  - {name: red_backpack, shape: circle, center: [8.2, 5.2], radius: 0.16, color: red, height: 0.35}
+  - {name: black_box, shape: box, center: [5.5, 0.6], size: [0.4, 0.6], color: black, height: 0.3}
+start: [0.5, 0.9, 0.0]
+goal: {target: [7.5, 4.0]}
