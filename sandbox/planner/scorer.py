@@ -60,8 +60,13 @@ class Scorer:
             self._field, self._field_key = GoalField(self.room, goal, self.car), key
         return self._field
 
-    def score(self, rollout: Rollout, actions: np.ndarray, goal: Goal, prev_action: np.ndarray | None = None
-              ) -> ScoreResult:
+    def clearance(self, states: np.ndarray) -> np.ndarray:
+        """Clearance (...,) of the car's disc cover from the nearest solid; < 0 counts as collision."""
+        centers, radius = car_discs(np.asarray(states, dtype=float), self.car)
+        return (self.room.sdf(centers) - radius).min(axis=-1)
+
+    def score(self, rollout: Rollout, actions: np.ndarray, goal: Goal, prev_action: np.ndarray | None = None,
+              start_state: np.ndarray | None = None) -> ScoreResult:
         if rollout.states is None:
             raise NotImplementedError("video rollouts need a frame-to-state probe (Phase 5)")
         w, car = self.w, self.car
@@ -71,7 +76,13 @@ class Scorer:
         # --- collisions + proximity from the disc cover vs. the SDF
         centers, radius = car_discs(S, car)  # (N, H, K, 2)
         clearance = self.room.sdf(centers) - radius  # (N, H, K)
-        hit = (clearance < 0).any(axis=-1)  # (N, H)
+        # If noise already pushed the car inside the (conservative) disc margin, only count
+        # futures that go deeper as collisions; otherwise every candidate "collides" at step 0,
+        # all plans score the same, and the car can't choose the way out.
+        threshold = 0.0
+        if start_state is not None:
+            threshold = min(0.0, float(self.clearance(start_state)) - 1e-3)
+        hit = (clearance < threshold).any(axis=-1)  # (N, H)
         collides = hit.any(axis=1)
         first = np.where(collides, hit.argmax(axis=1), H)
         collision = w.collision * collides * (1.0 + (H - first) / H)

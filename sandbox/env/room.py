@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from sandbox.env.car import CarParams, CarState, car_footprint
+from sandbox.env.car import CarParams, CarState, car_discs, car_footprint
 from sandbox.goals.schema import Goal
 
 # Flat-shading palette (RGB 0-255). Names are what language goals can refer to.
@@ -345,8 +345,9 @@ def sample_start_goal(room: Room, rng: np.random.Generator, car: CarParams | Non
         if np.linalg.norm(pa - pb) < min_dist or not reachable(room, pa, pb, clearance):
             continue
         start = CarState(pa[0], pa[1], rng.uniform(-np.pi, np.pi))
-        for _ in range(16):  # rotate the start heading until the full body fits
-            if not room.collides(start, car):
+        for _ in range(16):  # rotate the start heading until the car's disc cover is clear
+            centers, r = car_discs(start.to_array(), car)
+            if room.sdf(centers).min() - r > 0.03:
                 return (float(start.x), float(start.y), float(start.heading)), (float(pb[0]), float(pb[1]))
             start.heading += np.pi / 8
     return None

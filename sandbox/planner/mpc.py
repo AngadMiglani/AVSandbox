@@ -82,7 +82,8 @@ class MPCPlanner:
         t0 = time.perf_counter()
         cands, sources = self.sampler.sample(self.nominal)
         roll = self.imagine(obs, cands)
-        sc = self.scorer.score(roll, cands, goal, self.prev_action)
+        s0 = None if obs.state is None else obs.state.to_array()
+        sc = self.scorer.score(roll, cands, goal, self.prev_action, s0)
         best = int(np.argmin(sc.total))
         plan, chose = cands[best], "best_sample"
         plan_states = None if roll.states is None else roll.states[best]
@@ -96,7 +97,7 @@ class MPCPlanner:
             wts /= wts.sum()
             blend = np.clip(np.tensordot(wts, cands, axes=1), -1, 1)
             broll = self.imagine(obs, blend[None])
-            bsc = self.scorer.score(broll, blend[None], goal, self.prev_action)
+            bsc = self.scorer.score(broll, blend[None], goal, self.prev_action, s0)
             if bsc.total[0] <= plan_cost:
                 plan, chose, plan_cost = blend, "mppi_blend", float(bsc.total[0])
                 plan_states = None if broll.states is None else broll.states[0]
