@@ -158,7 +158,8 @@ class RCCarEnv(gym.Env):
     def observation(self) -> Observation:
         """What a planner / dynamics model sees."""
         img = self._last_image if self._last_image is not None else self.image()
-        return Observation(state=CarState(**vars(self.car.state)), image=img, t=self.t)
+        return Observation(state=CarState(**vars(self.car.state)), image=img, t=self.t,
+                           action_history=np.array(self.car.applied))
 
     def _goal_rel(self) -> np.ndarray:
         g = self.goal_point()

@@ -165,12 +165,14 @@ class Car:
     def reset(self, state: CarState):
         self.state = CarState(**vars(state))
         self._queue = deque([np.zeros(2)] * self.params.delay_steps)
+        self.applied: deque = deque([np.zeros(2)] * 8, maxlen=8)  # commands that took effect (pre-noise)
 
     def step(self, action: np.ndarray) -> CarState:
         p = self.params
         a = np.clip(np.asarray(action, dtype=np.float64), -1, 1)
         self._queue.append(a)
         applied = self._queue.popleft()
+        self.applied.append(applied.copy())
         if p.action_noise > 0:
             applied = np.clip(applied + self.rng.normal(0, p.action_noise, 2), -1, 1)
         s = bicycle_step(self.state.to_array(), applied, p)

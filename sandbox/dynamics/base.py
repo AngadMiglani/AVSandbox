@@ -21,6 +21,10 @@ class Observation:
     state: CarState | None  # pose + speed (sim only; None on the real car)
     image: np.ndarray | None  # first-person RGB frame (H, W, 3) uint8
     t: float
+    # Commands that have already taken effect on the car, oldest first, (K, 2). Known on a real
+    # car too (it's what we sent, shifted by the actuation delay). Learned models use it to
+    # infer actuator lag; `predict(actions)` then means "apply these starting now".
+    action_history: np.ndarray | None = None
 
 
 @dataclass
