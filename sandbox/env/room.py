@@ -321,23 +321,32 @@ def random_room(rng: np.random.Generator, car: CarParams | None = None, n_object
             else:
                 objects.append(Circle(name, c, rng.uniform(lo, hi), color, height))
         room = Room("random", (W, H), walls, objects)
-        free, xs, ys = free_space_grid(room, clearance + 0.15)
-        cells = np.argwhere(free)
-        if len(cells) < 20:
+        task = sample_start_goal(room, rng, car, tries=5)
+        if task is None:
             continue
-        a, b = cells[rng.integers(len(cells))], cells[rng.integers(len(cells))]
-        pa, pb = np.array([xs[a[0]], ys[a[1]]]), np.array([xs[b[0]], ys[b[1]]])
-        if np.linalg.norm(pa - pb) < 1.5 or not reachable(room, pa, pb, clearance):
-            continue
-        start = CarState(pa[0], pa[1], rng.uniform(-np.pi, np.pi))
-        # Rotate start heading until the full body fits.
-        for _ in range(16):
-            if not room.collides(start, car):
-                break
-            start.heading += np.pi / 8
-        else:
-            continue
-        room.start = (float(start.x), float(start.y), float(start.heading))
-        room.goal = Goal(target=(float(pb[0]), float(pb[1])))
+        room.start, goal = task
+        room.goal = Goal(target=goal)
         return room
     raise RuntimeError("could not generate a valid random room")
+
+
+def sample_start_goal(room: Room, rng: np.random.Generator, car: CarParams | None = None, min_dist: float = 1.5,
+                      tries: int = 50) -> tuple[tuple[float, float, float], tuple[float, float]] | None:
+    """Random collision-free start pose and a reachable free goal point at least `min_dist` away."""
+    car = car or CarParams()
+    clearance = car.width / 2 + 0.08
+    free, xs, ys = free_space_grid(room, clearance + 0.15)
+    cells = np.argwhere(free)
+    if len(cells) < 20:
+        return None
+    for _ in range(tries):
+        a, b = cells[rng.integers(len(cells))], cells[rng.integers(len(cells))]
+        pa, pb = np.array([xs[a[0]], ys[a[1]]]), np.array([xs[b[0]], ys[b[1]]])
+        if np.linalg.norm(pa - pb) < min_dist or not reachable(room, pa, pb, clearance):
+            continue
+        start = CarState(pa[0], pa[1], rng.uniform(-np.pi, np.pi))
+        for _ in range(16):  # rotate the start heading until the full body fits
+            if not room.collides(start, car):
+                return (float(start.x), float(start.y), float(start.heading)), (float(pb[0]), float(pb[1]))
+            start.heading += np.pi / 8
+    return None

@@ -1,0 +1,111 @@
+"""Scores imagined futures. Sees only a Goal and a Rollout (plus the map), never language or motors.
+
+Every term is returned separately so the visualizer can show *why* a plan won.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from sandbox.dynamics.base import Rollout
+from sandbox.env.car import IH, IV, CarParams, car_discs
+from sandbox.env.room import Room
+from sandbox.goals.geometry import body_centers, goal_distance_points
+from sandbox.goals.schema import Goal
+from sandbox.planner.costmap import GoalField
+
+TERMS = ("collision", "goal", "heading", "proximity", "smoothness", "speed")
+
+
+@dataclass
+class ScoreWeights:
+    collision: float = 1000.0  # per colliding candidate (+ more the sooner it hits)
+    goal_terminal: float = 6.0  # geodesic distance at the end of the horizon
+    goal_running: float = 2.0  # mean geodesic distance over the horizon (rewards getting there sooner)
+    heading: float = 3.0  # facing-type relations: misalignment with the target
+    proximity: float = 40.0  # squared intrusion into the safety margin, summed over steps x discs
+    proximity_margin: float = 0.12  # m of clearance beyond the car's disc cover
+    smoothness: float = 0.4  # squared action changes
+    speed_limit: float = 0.8  # m/s
+    speed: float = 20.0  # squared speed over the limit
+    reverse: float = 1.0  # mild preference for driving forward
+    stop: float = 8.0  # speed^2 near the goal when stop_at_goal
+    stop_radius: float = 0.6  # m
+
+
+@dataclass
+class ScoreResult:
+    total: np.ndarray  # (N,)
+    terms: dict[str, np.ndarray]  # term -> (N,)
+    collides: np.ndarray  # (N,) bool
+    first_collision: np.ndarray  # (N,) step index of first collision, H if none
+    goal_dist: np.ndarray  # (N, H) geodesic distance along each candidate
+
+
+class Scorer:
+    def __init__(self, room: Room, car: CarParams, weights: ScoreWeights | None = None):
+        self.room, self.car = room, car
+        self.w = weights or ScoreWeights()
+        self._field: GoalField | None = None
+        self._field_key = None
+
+    def set_room(self, room: Room):
+        self.room, self._field, self._field_key = room, None, None
+
+    def field(self, goal: Goal) -> GoalField:
+        key = (id(self.room), repr(goal.to_dict()))
+        if key != self._field_key:
+            self._field, self._field_key = GoalField(self.room, goal, self.car), key
+        return self._field
+
+    def score(self, rollout: Rollout, actions: np.ndarray, goal: Goal, prev_action: np.ndarray | None = None
+              ) -> ScoreResult:
+        if rollout.states is None:
+            raise NotImplementedError("video rollouts need a frame-to-state probe (Phase 5)")
+        w, car = self.w, self.car
+        S = rollout.states  # (N, H, D)
+        N, H, _ = S.shape
+
+        # --- collisions + proximity from the disc cover vs. the SDF
+        centers, radius = car_discs(S, car)  # (N, H, K, 2)
+        clearance = self.room.sdf(centers) - radius  # (N, H, K)
+        hit = (clearance < 0).any(axis=-1)  # (N, H)
+        collides = hit.any(axis=1)
+        first = np.where(collides, hit.argmax(axis=1), H)
+        collision = w.collision * collides * (1.0 + (H - first) / H)
+        intrusion = np.clip(w.proximity_margin - clearance, 0, None)
+        proximity = w.proximity * (intrusion**2).sum(axis=(1, 2)) / H
+
+        # --- goal progress (geodesic distance at the body center)
+        bc = body_centers(S, car)
+        gd = self.field(goal)(bc)  # (N, H)
+        goal_cost = w.goal_terminal * gd[:, -1] + w.goal_running * gd.mean(axis=1)
+
+        # --- heading alignment: only for relations that care which way the car points
+        heading = np.zeros(N)
+        if goal.relation == "facing":
+            tgt = self.room.goal_point(goal)
+            bearing = np.arctan2(tgt[1] - bc[..., 1], tgt[0] - bc[..., 0])
+            near = np.clip(1.0 - goal_distance_points(bc, goal, self.room, car) / 1.0, 0, 1)
+            heading = w.heading * (near * (1 - np.cos(bearing - S[..., IH]))).mean(axis=1)
+
+        # --- smoothness of the commands (including the jump from the last executed action)
+        a = np.asarray(actions, dtype=float)
+        prev = np.zeros(2) if prev_action is None else np.asarray(prev_action, dtype=float)
+        da = np.diff(np.concatenate([np.broadcast_to(prev, (N, 1, 2)), a], axis=1), axis=1)
+        smooth = w.smoothness * (da**2).sum(axis=(1, 2))
+
+        # --- speed: over-limit, reversing, and stopping at the goal
+        v = S[..., IV]
+        speed = w.speed * (np.clip(np.abs(v) - w.speed_limit, 0, None) ** 2).sum(axis=1) / H * 10
+        speed += w.reverse * np.clip(-v, 0, None).mean(axis=1)
+        if goal.stop_at_goal:
+            near_goal = np.clip(1.0 - gd / w.stop_radius, 0, 1)
+            speed += w.stop * (near_goal * v**2).mean(axis=1)
+
+        terms = {"collision": collision, "goal": goal_cost, "heading": heading, "proximity": proximity,
+                 "smoothness": smooth, "speed": speed}
+        total = sum(terms.values())
+        return ScoreResult(total, terms, collides, first, gd)

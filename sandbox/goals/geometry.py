@@ -16,18 +16,21 @@ def body_centers(states: np.ndarray, car: CarParams) -> np.ndarray:
                      states[..., IY] + off * np.sin(states[..., IH])], axis=-1)
 
 
-def goal_distance(states: np.ndarray, goal: Goal, room: Room, car: CarParams) -> np.ndarray:
-    """Distance (...,) from the car to where the goal is satisfied.
+def goal_distance_points(points: np.ndarray, goal: Goal, room: Room, car: CarParams) -> np.ndarray:
+    """Distance (...,) from car body-center positions (..., 2) to where the goal is satisfied.
 
-    Point targets: body center to the point.
+    Point targets: euclidean distance to the point.
     Object targets: gap between the car's bumper and the object's surface (approx: SDF of the
     object at the body center minus half the car length), clipped at 0.
-    Relations other than at/near are refined in later phases; for now they use the same distance.
+    Relations other than at/near currently use the same distance (refined in Phase 6).
     """
-    c = body_centers(np.asarray(states, dtype=float), car)
+    p = np.asarray(points, dtype=float)
     if isinstance(goal.target, str):
-        obj = room.object(goal.target)
-        idx = room.solid_order.index(obj)
-        d = room.sdf_per_solid(c)[..., idx] - car.length / 2
-        return np.maximum(d, 0.0)
-    return np.linalg.norm(c - np.asarray(goal.target), axis=-1)
+        idx = room.solid_order.index(room.object(goal.target))
+        return np.maximum(room.sdf_per_solid(p)[..., idx] - car.length / 2, 0.0)
+    return np.linalg.norm(p - np.asarray(goal.target), axis=-1)
+
+
+def goal_distance(states: np.ndarray, goal: Goal, room: Room, car: CarParams) -> np.ndarray:
+    """Distance (...,) from car states (..., STATE_DIM) to the goal; see goal_distance_points."""
+    return goal_distance_points(body_centers(np.asarray(states, dtype=float), car), goal, room, car)
