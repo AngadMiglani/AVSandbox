@@ -25,6 +25,7 @@ class Episode:
     states: np.ndarray  # (T+1, 4) x, y, heading, speed
     applied: np.ndarray  # (T, 2) command that actually took effect during step k
     collided: np.ndarray  # (T,)
+    steer: np.ndarray | None = None  # (T+1,) sim-only actual wheel angle (for the bicycle reference)
 
 
 def load_episodes(root: str | Path, limit: int | None = None) -> list[Episode]:
@@ -41,7 +42,8 @@ def load_episodes(root: str | Path, limit: int | None = None) -> list[Episode]:
         cmds = df[["steering", "throttle"]].to_numpy(float)[:-1]  # last row has no command
         delay = int(meta.get("car", {}).get("delay_steps", 0))
         applied = np.concatenate([np.zeros((delay, 2)), cmds])[: len(cmds)]
-        eps.append(Episode(meta, states, applied, df["collided"].to_numpy(bool)[:-1]))
+        steer = df["steer_angle"].to_numpy(float) if "steer_angle" in df else None
+        eps.append(Episode(meta, states, applied, df["collided"].to_numpy(bool)[:-1], steer))
     return eps
 
 
@@ -67,7 +69,7 @@ def features(speed: np.ndarray, hist: np.ndarray) -> np.ndarray:
     return np.concatenate([speed[..., None], hist.reshape(*hist.shape[:-2], -1)], axis=-1)
 
 
-def make_windows(eps: list[Episode], length: int) -> dict[str, np.ndarray]:
+def make_windows(eps: list[Episode], length: int, stride: int = 1) -> dict[str, np.ndarray]:
     """Fixed-length training windows for multi-step (autoregressive) training.
 
     Returns arrays with leading dim W (number of windows):
@@ -80,7 +82,7 @@ def make_windows(eps: list[Episode], length: int) -> dict[str, np.ndarray]:
             continue
         H = history_windows(ep.applied)
         D = body_deltas(ep.states)
-        for k in range(0, T - length + 1):
+        for k in range(0, T - length + 1, stride):
             s = ep.states[k: k + length + 1]
             h0 = s[0, 2]
             c, sn = np.cos(h0), np.sin(h0)

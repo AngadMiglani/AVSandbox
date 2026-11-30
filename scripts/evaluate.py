@@ -54,7 +54,11 @@ def make_tasks(n: int, base_seed: int = 1000) -> list[Task]:
 def make_model(name: str, car: CarParams):
     if name == "bicycle":
         return BicycleDynamics(CarParams(**{k: v for k, v in asdict(car).items() if "noise" not in k}))
-    raise ValueError(f"unknown model {name!r} (Phase 3 adds 'mlp')")
+    if name == "mlp" or name.endswith(".npz"):
+        from sandbox.dynamics.learned_state import DEFAULT_PATH, LearnedStateDynamics
+
+        return LearnedStateDynamics(DEFAULT_PATH if name == "mlp" else name)
+    raise ValueError(f"unknown model {name!r}: bicycle | mlp | path/to/model.npz")
 
 
 def evaluate(method: str, model_name: str, tasks: list[Task], noise: bool, max_steps: int, verbose: bool):
@@ -105,7 +109,7 @@ def main():
         for method in args.methods:
             t0 = time.perf_counter()
             rows = evaluate(method, model, tasks, not args.no_noise, args.max_steps, not args.quiet)
-            key = f"{method} / {model}"
+            key = f"{method} / {Path(model).stem if model.endswith('.npz') else model}"
             results[key] = summarize(rows) | {"wall_s": time.perf_counter() - t0, "rows": rows}
             per_room[key] = {room: summarize([r for r in rows if r["room"] == room])
                              for room in dict.fromkeys(r["room"] for r in rows)}
