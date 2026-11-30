@@ -11,7 +11,7 @@ or a real car can be swapped in without touching the planner, scorer, or visuali
 | Phase | What | State |
 |---|---|---|
 | 1 | Sandbox, camera, Rerun view, keyboard driving | done |
-| 2 | MPC with ground-truth dynamics | not started |
+| 2 | MPC with ground-truth dynamics | done (50-run eval: 100% MPPI, 100% random shooting) |
 | 3 | Learned dynamics (MLP) | not started |
 | 4 | PPO baseline | not started |
 | 5 | Cosmos 3 world model (GPU) | not started |
@@ -44,6 +44,56 @@ Rooms: `corridor`, `corner`, `doorway`, `dead_end`, `living_room`, `hallway_room
 `configs/rooms/`), plus `random` (random size, optional dividing wall with a door, 3-9 named
 obstacles; start and goal guaranteed reachable).
 
+## Watch it plan
+
+```bash
+python scripts/run_mpc.py --room dead_end                      # MPPI, opens Rerun
+python scripts/run_mpc.py --room living_room --method random   # random shooting
+python scripts/run_mpc.py --room living_room --goal-object blue_backpack
+python scripts/run_mpc.py --room random --episodes 5
+python scripts/run_mpc.py --room hallway_rooms --click         # click the map window to set goals live
+```
+
+In Rerun, every step shows all imagined candidate paths (green = low cost, orange = high,
+faint red = predicted collision), the chosen plan (thick blue), and the executed trail. The
+"cost breakdown" plot shows each term of the chosen plan over time; scrub the timeline to see
+why it chose what it did at any moment.
+
+How a step works (`sandbox/planner/`):
+
+1. **sampler** — 64 candidates over a 2 s horizon (40 steps): the warm-started previous plan,
+   smooth noise around it, random smooth sequences, and fixed primitives (hard left/right,
+   straight, brake, reverse left/right/straight).
+2. **dynamics model** — imagines each candidate (`BicycleDynamics` for now). Commands already sent
+   but not yet applied (actuation delay) are prepended first, so predictions match reality.
+3. **scorer** — collision (huge; disc cover vs. room SDF), goal (geodesic cost-to-go, see below),
+   heading (for `facing` goals), proximity to obstacles, control smoothness, speed limit and
+   stopping at the goal.
+4. **mpc** — `random`: take the best candidate. `mppi`: softmax-weighted blend of candidates,
+   kept only if its own imagined future scores better than the best sample.
+5. **safety** — clamp, limit steering slew, and cut throttle if holding the action is predicted
+   to collide within 3 steps.
+
+The goal cost uses the shortest *drivable* distance to the goal (`planner/costmap.py`), not the
+straight-line distance. With a 2 s horizon, straight-line distance drives the car into the
+U-trap in `dead_end`; the geodesic field is computed once per goal (10-35 ms).
+
+## Evaluate
+
+```bash
+python scripts/evaluate.py            # 50 seeded tasks, both planners, noise on
+```
+
+Tasks cycle through the 6 config rooms plus random rooms, each with a random start pose and a
+reachable goal at least 1.5 m away. Results go to `outputs/eval/`. Current numbers (laptop CPU):
+
+| planner / dynamics | runs | success | collision | timeout | time to goal (s) | plan ms (mean / max) |
+|---|---|---|---|---|---|---|
+| mppi / bicycle | 50 | 100% | 0% | 0% | 6.6 | 3.7 / 45.0 |
+| random / bicycle | 50 | 100% | 0% | 0% | 6.4 | 2.7 / 41.5 |
+
+The max planning time is the first step of each episode, which builds the goal's cost-to-go field.
+
 ## Layout
 
 ```
@@ -52,8 +102,9 @@ sandbox/env/          car.py (bicycle model), room.py (geometry, collision, SDF,
                       camera.py (raycaster), rc_env.py (gymnasium env)
 sandbox/dynamics/     base.py (Observation / Rollout / DynamicsModel), bicycle.py (ground truth)
 sandbox/goals/        schema.py (Goal), geometry.py (goal distance)
+sandbox/planner/      sampler.py, scorer.py, costmap.py, mpc.py, safety.py, runner.py
 sandbox/viz/          rerun_viz.py (all Rerun drawing), topdown.py (PIL top-down raster)
-scripts/              run_manual.py
+scripts/              run_manual.py, run_mpc.py, evaluate.py
 tests/
 ```
 
