@@ -26,6 +26,7 @@ from sandbox.env.car import CarParams
 from sandbox.env.rc_env import RCCarEnv
 from sandbox.env.room import list_rooms, sample_start_goal
 from sandbox.goals.schema import Goal
+from sandbox.planner.costmap import snap_goal
 from sandbox.planner.mpc import MPCConfig
 from sandbox.planner.runner import Agent, _goal_label
 from sandbox.planner.sampler import SamplerConfig
@@ -78,7 +79,7 @@ def main():
             if task:
                 env.reset(seed=args.seed + ep, options={"start": task[0], "goal": Goal(task[1])})
         if args.goal:
-            env.set_goal(Goal(tuple(args.goal)))
+            set_point_goal(env, args.goal, viz, win)
         if args.goal_object:
             env.set_goal(Goal(args.goal_object, relation="near"))
         agent.set_room(env.room)
@@ -107,11 +108,8 @@ def main():
                 if new_goal is None and win.closed:
                     return
                 if new_goal is not None:
-                    env.set_goal(Goal(new_goal))
+                    set_point_goal(env, new_goal, viz, win)
                     agent.reset()
-                    if viz:
-                        viz.log_goal(env.goal_point(), _goal_label(env.goal), env.goal.tolerance_m)
-                        viz.log_event(f"new goal {_goal_label(env.goal)}")
                     continue
             if info["reached"]:
                 result = "reached goal"
@@ -129,6 +127,23 @@ def main():
             viz.log_event(f"episode {ep} ended: {result}")
 
 
+def set_point_goal(env, point, viz=None, win=None):
+    """Set a point goal, moved to the nearest spot the car can reach and fit in (see snap_goal)."""
+    st = env.car.state
+    goal, moved = snap_goal(env.room, point, env.car_params, (st.x, st.y))
+    env.set_goal(Goal(tuple(float(v) for v in goal)))
+    msg = f"new goal {_goal_label(env.goal)}"
+    if moved > 0:
+        msg += (f" (you picked ({point[0]:.2f}, {point[1]:.2f}); moved {moved:.2f} m to where the car "
+                f"can reach and fit)")
+    print(msg)
+    if win:
+        win.click = np.asarray(point, dtype=float) if moved > 0 else None
+    if viz:
+        viz.log_goal(env.goal_point(), _goal_label(env.goal), env.goal.tolerance_m)
+        viz.log_event(msg)
+
+
 class MapWindow:
     """Optional pygame top-down window for click-to-set-goal."""
 
@@ -140,6 +155,7 @@ class MapWindow:
         self.closed = False
         self.td = None
         self.screen = None
+        self.click = None  # where the user clicked, if the goal had to be moved
 
     def set_room(self, room):
         from sandbox.viz.topdown import TopDownRenderer
@@ -169,8 +185,14 @@ class MapWindow:
                     int(245 - 200 * rank / len(order)), int(150 + 30 * rank / len(order)), 60)
                 paths.append((bc[i], c))
             paths.append((body_centers(plan.plan_states, env.car_params), (20, 90, 230)))
+        if self.click is not None:  # gray line from the clicked point to the reachable goal
+            paths.append((np.array([self.click, env.goal_point()]), (120, 120, 120)))
         img = self.td.render(env.car.state, env.car_params, np.array(env.trail), env.goal_point(), paths=paths)
         self.screen.blit(pg.surfarray.make_surface(img.swapaxes(0, 1)), (0, 0))
+        if self.click is not None:
+            cx, cy = self.td.to_px(self.click)
+            pg.draw.line(self.screen, (120, 120, 120), (cx - 6, cy - 6), (cx + 6, cy + 6), 2)
+            pg.draw.line(self.screen, (120, 120, 120), (cx - 6, cy + 6), (cx + 6, cy - 6), 2)
         pg.display.flip()
         return new_goal
 

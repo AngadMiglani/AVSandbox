@@ -8,6 +8,7 @@ from sandbox.env.rc_env import RCCarEnv
 from sandbox.env.room import load_room
 from sandbox.goals.schema import Goal
 from sandbox.planner.costmap import GoalField
+from sandbox.planner.costmap import snap_goal as snap_goal_fn
 from sandbox.planner.mpc import MPCConfig
 from sandbox.planner.runner import Agent, run_episode
 from sandbox.planner.safety import SafetyFilter
@@ -101,4 +102,26 @@ def test_escapes_when_starting_inside_margin():
     start = (4.58, 0.68, 2.03)
     assert agent.scorer.clearance(np.array([*start, 0, 0])) < 0
     r = run_episode(env, agent, seed=29, reset_options={"start": start, "goal": Goal((6.775, 1.175))})
+    assert r.success, r
+
+
+def test_snap_goal_leaves_open_goals_alone():
+    room = load_room("doorway")
+    g, moved = snap_goal_fn(room, (6.5, 2.5), CAR, (1.0, 1.0))
+    assert moved == 0.0 and tuple(g) == (6.5, 2.5)
+
+
+@pytest.mark.parametrize("room_name,click,start", [
+    ("corner", (3.94, 4.40), (4.4, 0.8)),  # inside the solid inner block
+    ("dead_end", (3.17, 3.86), (1.0, 2.5)),  # 6 cm from the trap wall
+    ("living_room", (5.17, 1.24), (0.6, 0.6)),  # touching the yellow box
+])
+def test_snap_goal_makes_unreachable_clicks_reachable(room_name, click, start):
+    """Regression: clicking in/next to a wall used to leave the car parked short of the goal forever."""
+    env = RCCarEnv(room_name, use_camera=False)
+    env.reset(seed=0, options={"start": (*start, 0.0)})
+    g, moved = snap_goal_fn(env.room, click, CAR, start)
+    assert 0 < moved < 3.0  # the corner click is deep inside a 3.4 m block
+    agent = Agent(env, BicycleDynamics(CAR), rng=np.random.default_rng(0))
+    r = run_episode(env, agent, seed=0, reset_options={"start": (*start, 0.0), "goal": Goal(tuple(g))})
     assert r.success, r

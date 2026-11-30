@@ -74,6 +74,12 @@ How a step works (`sandbox/planner/`):
 5. **safety** — clamp, limit steering slew, and cut throttle if holding the action is predicted
    to collide within 3 steps.
 
+Point goals you click (or pass with `--goal`) are moved to the nearest spot the car can reach
+and fit in (`snap_goal`): a point inside a solid or hugging a wall can't be satisfied by a
+20 cm-wide body, and the planner would otherwise park short of it forever because every
+closer candidate is a predicted collision. The map shows your click as a gray X with a line to
+the moved goal, and Rerun's event log says how far it moved.
+
 The goal cost uses the shortest *drivable* distance to the goal (`planner/costmap.py`), not the
 straight-line distance. With a 2 s horizon, straight-line distance drives the car into the
 U-trap in `dead_end`; the geodesic field is computed once per goal (10-35 ms).

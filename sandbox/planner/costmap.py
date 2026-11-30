@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from sandbox.env.car import CarParams
+from sandbox.env.car import CarParams, car_discs
 from sandbox.env.room import Room, free_space_grid
 from sandbox.goals.geometry import goal_distance_points
 from sandbox.goals.schema import Goal
@@ -76,3 +76,42 @@ class GoalField:
         f = self.field
         return ((1 - tx) * (1 - ty) * f[i0, j0] + tx * (1 - ty) * f[i0 + 1, j0]
                 + (1 - tx) * ty * f[i0, j0 + 1] + tx * ty * f[i0 + 1, j0 + 1])
+
+
+def snap_goal(room: Room, point, car: CarParams, from_xy=None, res: float = 0.05) -> tuple[np.ndarray, float]:
+    """Move a point goal to the nearest spot the car can actually reach and fit in.
+
+    A clicked/configured point can be inside a solid, or so close to a wall that the car's body
+    center can never come within tolerance of it. The planner then parks at the closest safe
+    spot forever: every candidate that gets nearer is a (predicted) collision. Snapping makes the
+    goal achievable instead.
+
+    "Fits": the body center is at least (disc radius + 0.13 m) from every solid, so the car can
+    sit there at any heading. "Reachable": connected to `from_xy` (the car) through drivable space.
+    Returns (goal point, distance moved).
+    """
+    p = np.asarray(point, dtype=float)
+    _, radius = car_discs(np.zeros(5), car)
+    fit = radius + 0.13
+    drivable, xs, ys = free_space_grid(room, car.width / 2 + 0.02, res)
+    gx, gy = np.meshgrid(xs, ys, indexing="ij")
+    sdf = room.sdf(np.stack([gx, gy], -1))
+    ok = drivable & (sdf >= fit)
+    if from_xy is not None:
+        f = np.asarray(from_xy, dtype=float)
+        cand = np.argwhere(drivable)
+        start = tuple(cand[np.argmin((xs[cand[:, 0]] - f[0]) ** 2 + (ys[cand[:, 1]] - f[1]) ** 2)])
+        seed = np.full(drivable.shape, np.inf)
+        seed[start] = 0.0
+        ok &= np.isfinite(_relax(seed, drivable, res))
+    if not ok.any():
+        return p, 0.0
+    if room.sdf(p) >= fit:
+        i, j = int(np.clip(p[0] // res, 0, len(xs) - 1)), int(np.clip(p[1] // res, 0, len(ys) - 1))
+        if ok[i, j]:
+            return p, 0.0
+    cells = np.argwhere(ok)
+    d2 = (xs[cells[:, 0]] - p[0]) ** 2 + (ys[cells[:, 1]] - p[1]) ** 2
+    i, j = cells[np.argmin(d2)]
+    q = np.array([xs[i], ys[j]])
+    return q, float(np.linalg.norm(q - p))
