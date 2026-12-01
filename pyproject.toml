@@ -19,6 +19,8 @@ dev = ["pytest>=8.0"]
 # Phase 5, GPU machines only (docs/COSMOS.md): the package list NVIDIA's diffusers forward-dynamics recipe uses.
 cosmos = ["diffusers @ git+https://github.com/huggingface/diffusers.git", "transformers", "accelerate", "torch>=2.4",
           "torchvision", "av", "imageio", "imageio-ffmpeg", "scipy", "cosmos_guardrail", "huggingface_hub"]
+# EXPERIMENTS #7: client for NVIDIA's NuRec renderer (docs/NUREC.md)
+nurec = ["grpcio", "grpcio-tools", "scipy", "imageio", "av", "huggingface_hub"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -26,6 +28,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["sandbox*"]
+
+[tool.setuptools.package-data]
+sandbox = ["nurec/proto/alpasim_grpc/v0/*.proto"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
