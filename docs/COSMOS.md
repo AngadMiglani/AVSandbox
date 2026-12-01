@@ -1,0 +1,74 @@
+# Cosmos 3 facts for Phase 5
+
+Checked 2026-12-01 against NVIDIA's model card, the NIM action docs, and the Cosmos Framework source
+(`github.com/NVIDIA/cosmos-framework`, files named below). Anything marked **assumed** is our choice,
+not NVIDIA's.
+
+## Model
+
+- `nvidia/Cosmos3-Edge` on Hugging Face: ~4B parameters, license OpenMDW-1.1 (commercial and
+  non-commercial use). Gating: not stated. Only BF16 is tested.
+- Tested GPUs include the **RTX PRO 6000 Blackwell** (our CS-cluster card), H100, B200.
+- Model card benchmark, AV forward dynamics (one 61-frame clip at 480p, batch 1): **5.3 s** with PyTorch on an
+  RTX PRO 6000 Blackwell, 3.7 s on an H100. So 8 candidates is ~40 s of thinking per replan.
+- GPU memory for Edge: not published. Measure with `torch.cuda.max_memory_allocated()`.
+
+## Forward dynamics, AV domain
+
+"Forward dynamics predicts future visual observations from an initial image and an action trajectory."
+
+| | value | source |
+|---|---|---|
+| domain | `domain_name="av"`, `view_point="ego_view"` | diffusers FD notebook |
+| action row | 9 numbers: translation (3) + rot6d (6) | `pose_utils.py`, NIM docs |
+| what a row means | relative camera pose `delta = T_i^-1 @ T_(i+1)` between consecutive frames (`backward_framewise`) | `pose_utils.py` |
+| pose frame | camera-to-world, **OpenCV camera axes: x right, y down, z forward**, meters | framework FD notebook |
+| rot6d | first two **columns** of the 3x3 rotation, `[R[:,0], R[:,1]]` | `pose_utils.convert_rotation` |
+| translation scale | AV actions store translation x **1.35** (decoders divide by 1.35) | FD + ID notebooks |
+| chunk | 60 rows -> 61 frames (frame 0 = the conditioning image); chunk must be a multiple of 4 | NIM, notebooks |
+| fps | 10 | AV preset |
+| resolution | tier 480 (sample image 832x480); Edge also supports tier 256 | AV preset, model card |
+| prompt | `"You are an autonomous vehicle planning system."` | notebooks |
+| sampling | 30 steps, guidance 1.0, UniPC with `flow_shift=10.0`, `use_system_prompt=False` | diffusers notebook |
+
+Sanity check on NVIDIA's sample `av_traj_left.json`: last row `[-0.105, -0.012, 1.153, 0.9995, -0.0025,
+0.0327, ...]`, i.e. moving forward (+z), drifting left (-x), and the right axis rotating toward forward
+(col0.z > 0) = turning left. Our encoder reproduces those signs (`tests/test_cosmos.py`).
+
+## Diffusers call (from the framework's diffusers FD notebook)
+
+```python
+pip install "diffusers @ git+https://github.com/huggingface/diffusers.git" accelerate av imageio imageio-ffmpeg
+from diffusers import Cosmos3OmniPipeline, CosmosActionCondition
+from diffusers.schedulers.scheduling_unipc_multistep import UniPCMultistepScheduler
+
+pipe = Cosmos3OmniPipeline.from_pretrained("nvidia/Cosmos3-Edge", torch_dtype=torch.bfloat16,
+                                           safety_checker=None, enable_safety_checker=False).to("cuda")
+pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config, flow_shift=10.0, use_karras_sigmas=False)
+out = pipe(prompt=..., action=CosmosActionCondition(mode="forward_dynamics", chunk_size=60, domain_name="av",
+           resolution_tier=480, raw_actions=torch.tensor(a, dtype=torch.float32), image=pil_image,
+           view_point="ego_view"),
+           fps=10, num_inference_steps=30, guidance_scale=1.0, use_system_prompt=False,
+           generator=torch.Generator("cuda").manual_seed(0))
+frames = out.video   # 61 frames; frame 0 is the conditioning frame
+```
+
+Note: the framework's diffusers notebook lists only Nano/Super in `MODEL_IDS`; Edge is said to work by
+swapping the model name ("nothing else changes"). Its *TensorRT-LLM* path does **not** serve Edge's action
+weights. If Edge fails in diffusers, fall back to `nvidia/Cosmos3-Nano` (16B) for the zero-shot test.
+
+## Fine-tuning
+
+The cookbook has a "Forward dynamics: post-train a forward-dynamics model on DROID" recipe and a
+"Generation: full SFT or LoRA" recipe in `cosmos-framework`. Nothing AV-specific; we'll adapt the FD recipe.
+
+## Our mapping (sandbox -> AV actions)
+
+- **World scale (assumed):** our car is 1/10 scale with the camera 0.12 m up. Pictures are unchanged if
+  the whole world is scaled up, so we report translations x10 (`world_scale=10`): the camera becomes 1.2 m
+  high and 0.5 m/s becomes 5 m/s, both close to what the AV data looks like. `world_scale=1` is kept as an
+  option to compare.
+- **Timing:** the sim runs at 20 Hz; AV actions are at 10 fps, so we take every second state.
+- **Pose:** camera pose from the car state (mount 0.28 m ahead of the rear axle, 0.12 m up), world z up,
+  camera axes: right = (sin h, -cos h, 0), down = (0, 0, -1), forward = (cos h, sin h, 0).
+- **Resolution:** the sandbox camera renders at 832x480 (same 90° horizontal FOV) for Cosmos.
