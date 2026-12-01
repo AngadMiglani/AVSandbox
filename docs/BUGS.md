@@ -8,7 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
-| 9 | 2026-12-01 | cluster / fine-tuning | Fine-tune setup died: framework couldn't find `uv` | (this commit) |
+| 9 | 2026-12-01 | cluster / fine-tuning | Fine-tune setup died: framework couldn't find `uv` | `894ee55` |
 | 8 | 2026-11-30 | eval / learning | Open-loop reference model used the wrong top speed | `841f06a` |
 | 7 | 2026-11-30 | planner / cost-to-go | Car parks on the wrong side of a thin wall from the goal | `37f4f50` |
 | 6 | 2026-11-30 | planner / goals | Car parks forever short of a goal clicked inside or against a wall | `4b8db6e` |
