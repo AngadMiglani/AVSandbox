@@ -40,6 +40,8 @@ def parse_args():
     ap.add_argument("--method", default="mppi", choices=["mppi", "random"])
     ap.add_argument("--model", default="bicycle", help="dynamics model: bicycle | mlp | path/to/model.npz")
     ap.add_argument("--policy", help="drive with a trained PPO policy (.zip) instead of the planner")
+    ap.add_argument("--epsilon", type=float, default=0.0,
+                    help="PPO epsilon-greedy: chance per step of a 0.5 s random-command burst")
     ap.add_argument("--n", type=int, default=64, help="candidates per step")
     ap.add_argument("--horizon", type=int, default=40, help="steps (20 Hz), 40 = 2 s")
     ap.add_argument("--goal", type=float, nargs=2, metavar=("X", "Y"))
@@ -72,7 +74,7 @@ def main():
     if args.policy:
         from sandbox.rl.nav_env import PPOAgent
 
-        agent = PPOAgent(args.policy)  # no imagination: plan is None, nothing to draw but the car
+        agent = PPOAgent(args.policy, epsilon=args.epsilon, seed=args.seed)  # no imagination: plan is None
     else:
         agent = Agent(env, model, mpc, rng=rng)
 

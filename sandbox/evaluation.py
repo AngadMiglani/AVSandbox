@@ -56,18 +56,21 @@ def make_model(name: str, car: CarParams):
 
 
 def make_agent(method: str, model_name: str, env: RCCarEnv, car: CarParams, seed: int):
-    """MPC (method + dynamics model) or a learned policy (model_name 'ppo:<path to .zip>')."""
+    """MPC (method + dynamics model) or a learned policy: 'ppo:<path to .zip>' or 'ppo:<path>@<epsilon>'."""
     if model_name.startswith("ppo:"):
         from sandbox.rl.nav_env import PPOAgent
 
-        return PPOAgent(model_name[4:])
+        path, _, eps = model_name[4:].partition("@")
+        return PPOAgent(path, epsilon=float(eps or 0.0), seed=seed)
     return Agent(env, make_model(model_name, car), MPCConfig(method=method, delay_steps=car.delay_steps),
                  rng=np.random.default_rng(seed))
 
 
 def label(method: str, model_name: str) -> str:
     if model_name.startswith("ppo:"):
-        return f"PPO policy ({Path(model_name[4:]).parent.name})"
+        path, _, eps = model_name[4:].partition("@")
+        run = Path(path).parent.name if Path(path).parent.name != "ckpts" else Path(path).parent.parent.name
+        return f"PPO policy ({run})" + (f", epsilon={eps}" if eps else "")
     return f"{method} / {Path(model_name).stem if model_name.endswith('.npz') else model_name}"
 
 

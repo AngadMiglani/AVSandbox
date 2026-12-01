@@ -72,3 +72,21 @@ def test_ppo_train_save_load_and_drive(tmp_path):
     env = RCCarEnv("corridor", use_camera=False, max_steps=40)
     r = run_episode(env, agent, seed=0)  # barely trained: just checks the plumbing end to end
     assert r.steps > 0 and r.plan_time_mean > 0
+
+
+def test_epsilon_greedy_bursts(tmp_path):
+    from stable_baselines3 import PPO
+
+    from sandbox.rl.nav_env import PPOAgent, save_obs_config
+
+    cfg = NavObsConfig()
+    PPO("MlpPolicy", NavEnv(cfg), n_steps=64, batch_size=32, n_epochs=1, device="cpu", seed=0).save(tmp_path / "p.zip")
+    save_obs_config(cfg, tmp_path / "obs_config.json")
+    env = RCCarEnv("corridor", use_camera=False)
+    env.reset(seed=0)
+    greedy = PPOAgent(tmp_path / "p.zip", epsilon=0.0)
+    assert not any(greedy.act(env, env.goal)[2]["explored"] for _ in range(20))
+    explorer = PPOAgent(tmp_path / "p.zip", epsilon=1.0, burst=5)
+    acts = [explorer.act(env, env.goal) for _ in range(10)]
+    assert all(a[2]["explored"] for a in acts)
+    np.testing.assert_array_equal(acts[0][0], acts[4][0])  # one random command held for the whole burst

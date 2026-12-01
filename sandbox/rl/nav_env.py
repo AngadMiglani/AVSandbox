@@ -117,11 +117,20 @@ class NavEnv(gym.Env):
 
 
 class PPOAgent:
-    """A trained SB3 policy behind the same act() interface as the MPC Agent (no planner, no safety filter)."""
+    """A trained SB3 policy behind the same act() interface as the MPC Agent (no planner, no safety filter).
 
-    def __init__(self, path: str | Path):
+    epsilon-greedy: the policy itself is greedy (deterministic: same situation, same action, so it
+    can wedge itself in a corner forever). With probability `epsilon` per step it instead starts a
+    burst of one random command held for `burst` steps (a single random 50 ms step barely moves
+    the car).
+    """
+
+    def __init__(self, path: str | Path, epsilon: float = 0.0, burst: int = 10, seed: int = 0):
         from stable_baselines3 import PPO
 
+        self.epsilon, self.burst = float(epsilon), int(burst)
+        self.rng = np.random.default_rng(seed)
+        self._burst_left, self._burst_action = 0, np.zeros(2)
         path = Path(path)
         self.model = PPO.load(path, device="cpu")
         # obs_config.json lives in the run folder; checkpoints are one level down in ckpts/
@@ -139,15 +148,24 @@ class PPOAgent:
     def reset(self):
         self.prev_action = np.zeros(2)
         self._field, self._key = None, None
+        self._burst_left = 0
 
     def act(self, env: RCCarEnv, goal: Goal):
         key = (id(env.room), repr(goal.to_dict()))
         if key != self._key:
             self._field, self._key = GoalField(env.room, goal, env.car_params), key
         obs = nav_observation(env, self._field, self.prev_action, self.cfg)
-        action, _ = self.model.predict(obs, deterministic=True)
+        explored = False
+        if self._burst_left == 0 and self.epsilon > 0 and self.rng.random() < self.epsilon:
+            self._burst_left = self.burst
+            self._burst_action = np.array([self.rng.uniform(-1, 1), self.rng.uniform(-0.6, 1.0)])
+        if self._burst_left > 0:
+            action, explored = self._burst_action, True
+            self._burst_left -= 1
+        else:
+            action, _ = self.model.predict(obs, deterministic=True)
         self.prev_action = np.clip(np.asarray(action, dtype=float), -1, 1)
-        return self.prev_action.copy(), None, {"emergency_stop": False}
+        return self.prev_action.copy(), None, {"emergency_stop": False, "explored": explored}
 
 
 def save_obs_config(cfg: NavObsConfig, path: Path):
