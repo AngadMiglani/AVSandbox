@@ -55,6 +55,7 @@ scripts/                 run_manual.py, run_mpc.py, evaluate.py, collect_data.py
                          data_scaling.py
 tests/                   pytest; one file per area + regression tests for logged bugs
 docs/SPEC.md             the build spec (phases, interfaces, data schema, eval metrics)
+docs/COMPUTE.md          Duke compute options (CS cluster, DCC, VCM) + scripts/slurm/ job scripts
 docs/EXPERIMENTS.md      every design idea tried (esp. the user's): change, command, measured result
 docs/BUGS.md             every bug fixed: symptom, cause, fix, verification, regression test
 ```

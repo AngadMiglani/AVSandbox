@@ -8,6 +8,7 @@ or a real car can be swapped in without touching the planner, scorer, or visuali
 
 Docs: [docs/SPEC.md](docs/SPEC.md) (build spec), [docs/BUGS.md](docs/BUGS.md) (every bug fixed and why),
 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) (ideas tried and their results),
+[docs/COMPUTE.md](docs/COMPUTE.md) (running on Duke compute clusters),
 [AGENTS.md](AGENTS.md) (guide for coding agents; `CLAUDE.md` imports it).
 
 ## Status
