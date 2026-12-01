@@ -6,9 +6,9 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
-| 4 | 2026-11-30 | PPO gets the map's which-way hint (geodesic gradient) | `train_ppo.py --nav-hint` | measured: fixes the doorway |
-| 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | training |
-| 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | training |
+| 4 | 2026-11-30 | PPO gets the map's which-way hint (geodesic gradient) | `train_ppo.py --nav-hint` | measured: 82% (best PPO) |
+| 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | measured: 52% -> 76%, timeouts 28% -> 4% |
+| 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | measured: 52% -> 64%, doorway 9 -> 20 of 31 |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
 
 ---
@@ -32,7 +32,8 @@ goal, the hint points back out of the trap.
 | lidar only, 2M steps | 9 reached, 9 crash, 13 stuck | 7 reached |
 | lidar + map hint, 1.5M steps | **29 reached, 2 crash, 0 stuck** | **9 reached** |
 
-**Takeaway:** the doorway failure was missing information. Full 50-task eval pending.
+**Takeaway:** the doorway failure was missing information. 50-task eval: 82% success, 18%
+collision, 0% timeout (final policy; doorway 28/31 through the door).
 
 ---
 
@@ -59,7 +60,19 @@ warning signal before it.
 
 **Run:** `python -m sandbox.rl.train_ppo --name lidar_exp_prox --reward exp_prox`
 
-**Result:** pending.
+**Result** (2M steps, same 50 eval tasks; doorway test on the same 40 tasks as idea 1):
+
+| policy | success | collision | timeout | doorway: through the door / same room |
+|---|---|---|---|---|
+| lidar, original reward | 52% | 20% | 28% | 9/31, 7/9 |
+| + lingering penalty (idea 2) | 64% | 24% | 12% | 20/31, 7/9 |
+| **+ exp. stuck & wall clearance (this)** | **76%** | 20% | **4%** | 19/31, **9/9** |
+
+**Takeaway:** best lidar-only policy. The exponential no-progress penalty nearly eliminates
+timeouts (28% -> 4%). The wall-clearance penalty did *not* reduce collisions (still ~20%); a
+next step would be to also give the policy the clearance as an input, or a larger weight, or a
+safety filter like MPC's. One training seed per variant: differences under ~10 points are within
+noise.
 
 ---
 
@@ -87,8 +100,13 @@ hovering in place is a "safe" strategy the policy learned to prefer over trying 
 **Run:** `python -m sandbox.rl.train_ppo --name lidar_stuck --stuck` (2M steps), then the doorway
 split test (goal through the door vs. same room) and the 50-task eval.
 
-**Result:** pending (at 0.5M of 2M steps: 10/31 through the door, 2/9 same room; too early to judge,
-the lidar baseline was also weak at 0.5M).
+**Result** (2M steps, same 50 eval tasks): success 52% -> **64%** (peak 78% at 1.25M steps),
+timeouts 28% -> 12%, collisions 20% -> 24%. Doorway test: through the door 9/31 -> **20/31**, stuck
+13 -> 6. The doorway showcase GIF reaches the goal at every checkpoint (the original reward's
+final policy crashes into the divider).
+
+**Takeaway:** the idea worked: making hovering expensive (and letting the policy see how long it
+has been stuck) more than doubled doorway success with the same lidar-only sensing. Led to idea 3.
 
 ---
 

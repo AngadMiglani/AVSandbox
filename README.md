@@ -18,7 +18,7 @@ Docs: [docs/SPEC.md](docs/SPEC.md) (build spec), [docs/BUGS.md](docs/BUGS.md) (e
 | 1 | Sandbox, camera, Rerun view, keyboard driving | done |
 | 2 | MPC with ground-truth dynamics | done (50-run eval: 100% MPPI, 100% random shooting) |
 | 3 | Learned dynamics (MLP) | done (learned-model MPC 100% vs. 100% ground truth; data-scaling plot) |
-| 4 | PPO baseline | not started |
+| 4 | PPO baseline | done (comparison table below; best PPO 82% vs. MPC 100%) |
 | 5 | Cosmos 3 world model (GPU) | not started |
 | 6 | Natural-language goals | not started |
 
@@ -26,7 +26,7 @@ Docs: [docs/SPEC.md](docs/SPEC.md) (build spec), [docs/BUGS.md](docs/BUGS.md) (e
 
 ```bash
 uv venv --python 3.13 .venv
-uv pip install -e ".[manual,dev,learn]"
+uv pip install -e ".[manual,dev,learn,rl]"
 source .venv/bin/activate
 pytest
 ```
@@ -159,6 +159,53 @@ In Rerun, `--model mlp` adds a thin black "true physics" line: the chosen plan r
 through the real dynamics. The gap between it and the blue imagined plan is the model's error,
 also plotted live under Planner (`model_error_1s_m`, `model_error_2s_m`).
 
+## RL baseline (Phase 4)
+
+```bash
+python -m sandbox.rl.train_ppo --name lidar                         # ~10-20 min each on 4 cores
+python -m sandbox.rl.train_ppo --name lidar_stuck --stuck
+python -m sandbox.rl.train_ppo --name lidar_exp_prox --reward exp_prox
+python -m sandbox.rl.train_ppo --name lidar_map --nav-hint
+python scripts/run_mpc.py --room doorway --policy outputs/ppo/lidar_map/final.zip --click   # watch one
+python scripts/evaluate.py --methods mppi --models bicycle mlp ppo:outputs/ppo/lidar_map/final.zip
+```
+
+PPO (stable-baselines3) drives directly from an observation: 16 range rays (a cheap lidar),
+the goal direction and distance, speed, and the previous command. No planner and no safety
+filter. Variants (all in `docs/EXPERIMENTS.md`): `--stuck` and `--reward exp_prox` change the
+reward (penalize lingering without progress; see the reward table there), `--nav-hint` adds
+the map's which-way-to-go hint (the knowledge MPC's scorer has). Each run saves checkpoints,
+evaluates each one on the 50 eval tasks, and records a GIF of it driving the doorway task.
+
+**Comparison** (same 50 tasks, eval noise on; one training seed per PPO variant, so differences
+under ~10 points are within noise):
+
+| agent | success | collision | timeout | time to goal (s) | ms / step |
+|---|---|---|---|---|---|
+| MPPI + true physics | 100% | 0% | 0% | 6.6 | 3.9 |
+| MPPI + learned MLP | 100% | 0% | 0% | 6.6 | 7.5 |
+| PPO: lidar, original reward | 52% | 20% | 28% | 9.3 | 0.4 |
+| PPO: + lingering penalty (`--stuck`) | 64% | 24% | 12% | 5.7 | 0.4 |
+| PPO: + exp. stuck & wall clearance (`--reward exp_prox`) | 76% | 20% | 4% | 6.3 | 0.5 |
+| PPO: + map hint (`--nav-hint`) | 82% | 18% | 0% | 6.2 | 0.5 |
+
+![PPO learning curves](docs/figures/ppo_learning.png)
+
+![doorway, final policies](docs/figures/ppo_doorway.gif)
+
+What it shows:
+- MPC wins on success and safety: it imagines each move before taking it and has a safety
+  filter. PPO is ~10x cheaper per step but crashes in ~20% of tasks.
+- The lidar-only policy's main failure was getting stuck behind walls (28% timeouts), e.g.
+  circling on the wrong side of the doorway divider. Penalizing lingering cut timeouts to 12%,
+  and the exponential version to 4%; on 40 doorway tasks, through-the-door success went 9/31 ->
+  20/31 -> 19/31. Epsilon-greedy exploration at run time did not help (it turns "stuck" into
+  "crash").
+- Giving PPO the map hint helps most (82%, 28/31 through the door): the gap to MPC is largely
+  map knowledge, not the learning method.
+- Collisions stayed ~20% for every PPO variant, including the one with the wall-clearance
+  penalty.
+
 ## Layout
 
 ```
@@ -172,8 +219,10 @@ models/               dynamics_mlp.npz (trained MLP, 150 KB)
 sandbox/goals/        schema.py (Goal), geometry.py (goal distance)
 sandbox/planner/      sampler.py, scorer.py, costmap.py, mpc.py, safety.py, runner.py
 sandbox/viz/          rerun_viz.py (all Rerun drawing), topdown.py (PIL top-down raster)
+sandbox/rl/           nav_env.py (RL env, rewards, PPOAgent), train_ppo.py (training, checkpoint eval, GIFs)
+sandbox/evaluation.py the fixed eval task set + evaluate() shared by all scripts
 scripts/              run_manual.py, run_mpc.py, evaluate.py, collect_data.py, train_dynamics.py,
-                      data_scaling.py
+                      data_scaling.py, slurm/ (cluster job scripts)
 tests/
 ```
 

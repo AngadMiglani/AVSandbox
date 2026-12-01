@@ -33,6 +33,7 @@ uv venv --python 3.13 .venv && uv pip install -e ".[manual,dev,learn]"   # setup
 .venv/bin/python scripts/run_mpc.py --room dead_end --model mlp      # plan with the learned model
 .venv/bin/python scripts/collect_data.py --episodes 400 --out episodes/train
 .venv/bin/python scripts/train_dynamics.py --data episodes/train --val-data episodes/val
+.venv/bin/python -m sandbox.rl.train_ppo --name lidar_map --nav-hint   # PPO baseline (+ --stuck / --reward exp_prox)
 ```
 
 Use `.venv/bin/python` (the venv may not be activated). Room names: `corridor`, `corner`,
@@ -48,6 +49,9 @@ sandbox/dynamics/        base.py (THE interface), bicycle.py (ground truth), lea
                          train_mlp.py (training + open-loop eval)
 sandbox/data/            logger.py (episode schema), dataset.py (applied commands, training windows)
 models/                  trained model weights (small npz, committed)
+sandbox/rl/              nav_env.py (RL env, reward presets, PPOAgent), train_ppo.py
+sandbox/evaluation.py    fixed eval task set + evaluate(); use it for any new agent
+outputs/                 eval tables, PPO runs (checkpoints, GIFs); git-ignored
 sandbox/goals/           schema.py (Goal), geometry.py (goal distance)
 sandbox/planner/         sampler, scorer, costmap (geodesic cost-to-go + snap_goal), mpc, safety, runner
 sandbox/viz/             rerun_viz.py (all Rerun drawing lives here), topdown.py (PIL raster)
