@@ -112,7 +112,7 @@ research and education. **Unverified**; see https://ncshare.org.
 
 ```bash
 ssh <netid>@login.cs.duke.edu
-git clone <your private repo url> rc-sandbox && cd rc-sandbox
+git clone git@github.com:AngadMiglani/AVSandbox.git && cd AVSandbox   # private: needs a GitHub SSH key on the cluster
 curl -LsSf https://astral.sh/uv/install.sh | sh          # installs uv to ~/.local/bin
 ~/.local/bin/uv venv --python 3.13 .venv
 ~/.local/bin/uv pip install -e ".[dev,learn,rl]"         # no pygame needed on a cluster
