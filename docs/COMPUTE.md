@@ -85,6 +85,11 @@ research and education. **Unverified**; see https://ncshare.org.
 ## Recommended path
 
 1. **Done:** logged in and listed the GPU types (table above).
+   **Done (2026-12-01):** repo cloned on the cluster, 75/75 tests pass, and `gpu_check.sbatch` with
+   `--gres=gpu:rtx_pro_6000:1` got an *NVIDIA RTX PRO 6000 Blackwell Max-Q* (97,887 MiB), driver
+   595.84 / CUDA 13.2, `torch 2.15.0+cu132`, `cuda True`. Note for Phase 5: Blackwell is compute
+   capability 12.x, so any compiled CUDA extensions (flash-attention, Transformer Engine) need
+   builds that support it.
 2. **Before Phase 5:** move the repo to a private GitHub repo (or `git bundle` / `rsync`), set it
    up on the cluster as below, and run the GPU check job.
 3. **Optional:** if you later want H200s on the DCC or a research home for the project, email a
@@ -109,6 +114,11 @@ research and education. **Unverified**; see https://ncshare.org.
 > Thanks, [name]
 
 ## Setting this repo up on a cluster
+
+Tested on the CS cluster. The repo is private, so the cluster first needs its own GitHub SSH key
+(`ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""`, add `~/.ssh/id_ed25519.pub` at
+github.com/settings/ssh/new, then `ssh -T git@github.com` and answer `yes`). Tests take ~2 min on
+the login node (1 CPU) vs ~7 s on a laptop; that's expected.
 
 ```bash
 ssh <netid>@login.cs.duke.edu
