@@ -6,10 +6,15 @@ Observation (all in the car's own frame, normalized):
   speed, previous command
   [nav_hint] direction of steepest descent of the geodesic cost-to-go + its value
               (the map knowledge the MPC scorer has; off = local sensing only)
+  [stuck_timer] time since the car last got closer to the goal (so the policy can tell "just
+              got here" from "been circling for 10 s" and switch behavior)
 
-Reward: progress along the geodesic distance to the goal, small time cost, -5 and episode end
-on collision, +5 for stopping at the goal (the env's success definition), a speed penalty very
-near the goal so the policy learns to stop.
+Reward: progress along the geodesic distance to the goal, small time cost, a collision penalty
+and episode end, +5 for stopping at the goal (the env's success definition), a speed penalty very
+near the goal so the policy learns to stop. Optional no-progress penalty (RewardConfig.stuck_*):
+once the car hasn't beaten its best distance-to-goal for 2 s, every further step costs extra,
+and after 15 s without progress the episode ends. The collision penalty is kept larger than the
+most the stuck penalty can add up to, so crashing on purpose is never the cheap way out.
 
 Training tasks are sampled like the eval set (config rooms + random rooms, random start/goal)
 but from different seeds.
@@ -38,13 +43,48 @@ class NavObsConfig:
     n_rays: int = 16
     ray_range: float = 3.0
     nav_hint: bool = False
+    stuck_timer: bool = False
 
     @property
     def dim(self) -> int:
-        return self.n_rays + 3 + 1 + 2 + (3 if self.nav_hint else 0)
+        return self.n_rays + 3 + 1 + 2 + (3 if self.nav_hint else 0) + (1 if self.stuck_timer else 0)
 
 
-def nav_observation(env: RCCarEnv, field: GoalField, prev_action: np.ndarray, cfg: NavObsConfig) -> np.ndarray:
+@dataclass
+class RewardConfig:
+    progress: float = 2.0  # per meter of geodesic progress
+    time: float = 0.005  # per step
+    collision: float = 5.0
+    goal: float = 5.0
+    stuck_penalty: float = 0.0  # per step once stuck (0 = off, the original reward)
+    stuck_after: int = 40  # steps (2 s) without a new best distance before the penalty starts
+    stuck_truncate: int | None = None  # end the episode after this many steps without progress
+
+
+STUCK_REWARD = RewardConfig(collision=10.0, stuck_penalty=0.02, stuck_after=40, stuck_truncate=300)
+# worst case stuck: (300 - 40) * (0.02 + 0.005) = 6.5 < 10 collision, so crashing never pays.
+
+
+class ProgressTracker:
+    """Steps since the car last beat its best (geodesic) distance to the goal by > `min_gain`."""
+
+    def __init__(self, min_gain: float = 0.05):
+        self.min_gain = min_gain
+        self.reset(np.inf)
+
+    def reset(self, geo: float):
+        self.best, self.since = geo, 0
+
+    def update(self, geo: float) -> int:
+        if geo < self.best - self.min_gain:
+            self.best, self.since = geo, 0
+        else:
+            self.since += 1
+        return self.since
+
+
+def nav_observation(env: RCCarEnv, field: GoalField, prev_action: np.ndarray, cfg: NavObsConfig,
+                    steps_stuck: int = 0) -> np.ndarray:
     s = env.car.state.to_array()
     c = body_centers(s, env.car_params)
     h = s[IH]
@@ -64,6 +104,8 @@ def nav_observation(env: RCCarEnv, field: GoalField, prev_action: np.ndarray, cf
         n = np.linalg.norm(grad)
         hint = to_car(-grad / n) if n > 1e-6 else np.zeros(2)
         parts.append([*hint, min(float(field(c)), 10.0) / 10.0])
+    if cfg.stuck_timer:
+        parts.append([min(steps_stuck / 200.0, 1.5)])  # 1.0 = 10 s without progress
     return np.concatenate([np.ravel(p) for p in parts]).astype(np.float32)
 
 
@@ -78,8 +120,11 @@ def sample_task(rng: np.random.Generator, car: CarParams):
 class NavEnv(gym.Env):
     metadata = {"render_modes": []}
 
-    def __init__(self, cfg: NavObsConfig | None = None, max_steps: int = 600, car: CarParams | None = None):
+    def __init__(self, cfg: NavObsConfig | None = None, max_steps: int = 600, car: CarParams | None = None,
+                 reward: RewardConfig | None = None):
         self.cfg = cfg or NavObsConfig()
+        self.rew = reward or RewardConfig()
+        self.progress = ProgressTracker()
         self.car = car or CarParams(action_noise=0.05, state_noise_pos=0.002, state_noise_heading=0.004)
         self.env = RCCarEnv("corridor", car_params=self.car, use_camera=False, max_steps=max_steps)
         self.action_space = spaces.Box(-1.0, 1.0, (2,), np.float32)
@@ -94,7 +139,8 @@ class NavEnv(gym.Env):
         self.field = GoalField(self.env.room, self.env.goal, self.car)
         self.prev_action = np.zeros(2)
         self.geo = self._geo()
-        return nav_observation(self.env, self.field, self.prev_action, self.cfg), {}
+        self.progress.reset(self.geo)
+        return nav_observation(self.env, self.field, self.prev_action, self.cfg, 0), {}
 
     def _geo(self) -> float:
         return float(self.field(body_centers(self.env.car.state.to_array(), self.car)))
@@ -102,17 +148,24 @@ class NavEnv(gym.Env):
     def step(self, action):
         a = np.clip(np.asarray(action, dtype=float), -1, 1)
         _, _, term, trunc, info = self.env.step(a)
+        rw = self.rew
         geo = self._geo()
-        r = 2.0 * (self.geo - geo) - 0.005
+        r = rw.progress * (self.geo - geo) - rw.time
         self.geo = geo
+        stuck = self.progress.update(geo)
+        if rw.stuck_penalty and stuck > rw.stuck_after:
+            r -= rw.stuck_penalty
+        if rw.stuck_truncate is not None and stuck >= rw.stuck_truncate:
+            trunc = True
+            info = dict(info, stuck_truncated=True)
         if info["goal_dist"] < 2 * self.env.goal.tolerance_m:
             r -= 0.05 * abs(self.env.car.state.speed)
         if info["collided"]:
-            r -= 5.0
+            r -= rw.collision
         if info["reached"]:
-            r += 5.0
+            r += rw.goal
         self.prev_action = a
-        obs = nav_observation(self.env, self.field, self.prev_action, self.cfg)
+        obs = nav_observation(self.env, self.field, self.prev_action, self.cfg, stuck)
         return obs, float(r), bool(term), bool(trunc), info
 
 
@@ -141,6 +194,7 @@ class PPOAgent:
         self.cfg = NavObsConfig(**json.loads(cfg_path.read_text()))
         self.prev_action = np.zeros(2)
         self._field, self._key = None, None
+        self.progress = ProgressTracker()
 
     def set_room(self, room):
         self.reset()
@@ -149,12 +203,16 @@ class PPOAgent:
         self.prev_action = np.zeros(2)
         self._field, self._key = None, None
         self._burst_left = 0
+        self.progress = ProgressTracker()
 
     def act(self, env: RCCarEnv, goal: Goal):
         key = (id(env.room), repr(goal.to_dict()))
         if key != self._key:
             self._field, self._key = GoalField(env.room, goal, env.car_params), key
-        obs = nav_observation(env, self._field, self.prev_action, self.cfg)
+            self.progress.reset(np.inf)
+        c = body_centers(env.car.state.to_array(), env.car_params)
+        stuck = self.progress.update(float(self._field(c)))
+        obs = nav_observation(env, self._field, self.prev_action, self.cfg, stuck)
         explored = False
         if self._burst_left == 0 and self.epsilon > 0 and self.rng.random() < self.epsilon:
             self._burst_left = self.burst

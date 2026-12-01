@@ -7,6 +7,7 @@ action of the best one, replan (MPC). The dynamics model sits behind one interfa
 or a real car can be swapped in without touching the planner, scorer, or visualizer.
 
 Docs: [docs/SPEC.md](docs/SPEC.md) (build spec), [docs/BUGS.md](docs/BUGS.md) (every bug fixed and why),
+[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) (ideas tried and their results),
 [AGENTS.md](AGENTS.md) (guide for coding agents; `CLAUDE.md` imports it).
 
 ## Status

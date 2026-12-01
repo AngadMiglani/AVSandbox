@@ -7,6 +7,7 @@ Trains a policy, saves checkpoints, then for every checkpoint:
 Examples:
   python -m sandbox.rl.train_ppo --name lidar                   # rays + goal vector only
   python -m sandbox.rl.train_ppo --name lidar_map --nav-hint    # + the map's which-way hint
+  python -m sandbox.rl.train_ppo --name lidar_stuck --stuck     # + no-progress penalty and stuck timer
   python -m sandbox.rl.train_ppo --plot outputs/ppo/lidar outputs/ppo/lidar_map   # combined curve
 """
 
@@ -16,6 +17,7 @@ import argparse
 import json
 import re
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -24,22 +26,23 @@ from PIL import Image, ImageDraw
 from sandbox.env.car import CarParams
 from sandbox.env.rc_env import RCCarEnv
 from sandbox.evaluation import EVAL_NOISE, evaluate, make_tasks, summarize
-from sandbox.rl.nav_env import NavEnv, NavObsConfig, PPOAgent, save_obs_config
+from sandbox.rl.nav_env import STUCK_REWARD, NavEnv, NavObsConfig, PPOAgent, RewardConfig, save_obs_config
 from sandbox.viz.topdown import TopDownRenderer
 
 SHOWCASE = dict(room="doorway")  # its config start/goal: through the doorway into the other room
 
 
-def make_env(cfg: NavObsConfig, seed: int):
+def make_env(cfg: NavObsConfig, seed: int, reward: RewardConfig | None = None):
     def thunk():
-        env = NavEnv(cfg)
+        env = NavEnv(cfg, reward=reward)
         env.reset(seed=seed)
         return env
 
     return thunk
 
 
-def train(name: str, cfg: NavObsConfig, steps: int, n_envs: int, ckpt_every: int, out: Path, seed: int = 0):
+def train(name: str, cfg: NavObsConfig, steps: int, n_envs: int, ckpt_every: int, out: Path, seed: int = 0,
+          reward: RewardConfig | None = None):
     from stable_baselines3 import PPO
     from stable_baselines3.common.callbacks import CheckpointCallback
     from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor, VecNormalize
@@ -47,7 +50,8 @@ def train(name: str, cfg: NavObsConfig, steps: int, n_envs: int, ckpt_every: int
     run = out / name
     (run / "ckpts").mkdir(parents=True, exist_ok=True)
     save_obs_config(cfg, run / "obs_config.json")
-    venv = SubprocVecEnv([make_env(cfg, 10_000 * (seed + 1) + i) for i in range(n_envs)])
+    (run / "reward_config.json").write_text(json.dumps(asdict(reward or RewardConfig())))
+    venv = SubprocVecEnv([make_env(cfg, 10_000 * (seed + 1) + i, reward) for i in range(n_envs)])
     venv = VecNormalize(VecMonitor(venv), norm_obs=False, norm_reward=True, gamma=0.99)
     model = PPO("MlpPolicy", venv, n_steps=1024, batch_size=512, n_epochs=10, learning_rate=3e-4, gamma=0.99,
                 gae_lambda=0.95, clip_range=0.2, ent_coef=0.0, seed=seed, device="cpu", verbose=0,
@@ -156,6 +160,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--name", default="lidar")
     ap.add_argument("--nav-hint", action="store_true", help="add the geodesic which-way hint to the observation")
+    ap.add_argument("--stuck", action="store_true",
+                    help="no-progress penalty + 15 s no-progress cutoff in the reward, stuck timer in the observation")
     ap.add_argument("--steps", type=int, default=2_000_000)
     ap.add_argument("--envs", type=int, default=4)
     ap.add_argument("--ckpt-every", type=int, default=250_000)
@@ -174,8 +180,9 @@ def main():
     out = Path(args.out)
     run = out / args.name
     if not args.eval_only:
-        run = train(args.name, NavObsConfig(nav_hint=args.nav_hint), args.steps, args.envs, args.ckpt_every, out,
-                    args.seed)
+        cfg = NavObsConfig(nav_hint=args.nav_hint, stuck_timer=args.stuck)
+        run = train(args.name, cfg, args.steps, args.envs, args.ckpt_every, out, args.seed,
+                    STUCK_REWARD if args.stuck else None)
     evaluate_run(run, args.eval_runs)
 
 

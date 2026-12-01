@@ -55,6 +55,7 @@ scripts/                 run_manual.py, run_mpc.py, evaluate.py, collect_data.py
                          data_scaling.py
 tests/                   pytest; one file per area + regression tests for logged bugs
 docs/SPEC.md             the build spec (phases, interfaces, data schema, eval metrics)
+docs/EXPERIMENTS.md      every design idea tried (esp. the user's): change, command, measured result
 docs/BUGS.md             every bug fixed: symptom, cause, fix, verification, regression test
 ```
 
@@ -87,12 +88,15 @@ docs/BUGS.md             every bug fixed: symptom, cause, fix, verification, reg
 3. **Every bug fix gets an entry in `docs/BUGS.md`** (symptom, cause, fix, verification,
    regression test, commit) and a regression test in `tests/`. Add it in the same commit as
    the fix, or right after.
-4. **Before committing planner/scorer/env changes:** `pytest -q` passes and `evaluate.py`
+4. **Every design idea gets an entry in `docs/EXPERIMENTS.md`** and stays in the code as an
+   option (flag/config) with the old behavior as the default, so results stay comparable.
+   Record the exact command and the measured before/after on the same tasks.
+5. **Before committing planner/scorer/env changes:** `pytest -q` passes and `evaluate.py`
    doesn't regress. Update the README results table if numbers change.
-5. **Reproduce before fixing.** For behavior bugs (car stalls, collides), write a short
+6. **Reproduce before fixing.** For behavior bugs (car stalls, collides), write a short
    headless script that reproduces the exact scenario, find the root cause, then fix. The
    regression test should be that scenario.
-6. **Verify visuals by looking at them.** Camera/top-down changes: render to PNG and check
+7. **Verify visuals by looking at them.** Camera/top-down changes: render to PNG and check
    the image against the map geometry.
 
 ## Gotchas

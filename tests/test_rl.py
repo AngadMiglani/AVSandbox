@@ -90,3 +90,26 @@ def test_epsilon_greedy_bursts(tmp_path):
     acts = [explorer.act(env, env.goal) for _ in range(10)]
     assert all(a[2]["explored"] for a in acts)
     np.testing.assert_array_equal(acts[0][0], acts[4][0])  # one random command held for the whole burst
+
+
+def test_stuck_penalty_and_cutoff():
+    from sandbox.rl.nav_env import STUCK_REWARD, RewardConfig
+
+    # crashing must always cost more than the most the stuck penalty can add up to
+    worst_stuck = (STUCK_REWARD.stuck_truncate - STUCK_REWARD.stuck_after) * (STUCK_REWARD.stuck_penalty + STUCK_REWARD.time)
+    assert worst_stuck < STUCK_REWARD.collision
+
+    cfg = NavObsConfig(stuck_timer=True)
+    rewards = {}
+    for name, rw in [("plain", RewardConfig()), ("stuck", STUCK_REWARD)]:
+        env = NavEnv(cfg, car=CarParams(), reward=rw)
+        env.reset(seed=0)
+        total, trunc, steps, obs = 0.0, False, 0, None
+        while not trunc and steps < 400:  # sit still: no progress ever
+            obs, r, term, trunc, info = env.step([0.0, 0.0])
+            total += r
+            steps += 1
+        rewards[name] = (total, steps, trunc, obs[-1])
+    assert rewards["stuck"][2] and rewards["stuck"][1] == STUCK_REWARD.stuck_truncate  # cut off after 15 s
+    assert rewards["stuck"][0] < rewards["plain"][0] * 300 / 400 - 4  # sitting still now costs a lot more
+    assert rewards["stuck"][3] > 1.0  # the observation says "stuck for a long time"
