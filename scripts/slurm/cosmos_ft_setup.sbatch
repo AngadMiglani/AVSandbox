@@ -12,7 +12,7 @@
 
 set -euo pipefail
 REPO="${SLURM_SUBMIT_DIR}"
-FW="${COSMOS_FW:-/usr/xtmp/$USER/cosmos-framework}"
+FW="${COSMOS_FW:-$HOME/cosmos-framework}"
 COMMIT=5e7344e2eb583d965bcb8d58acdf3489c12c4819   # the version cosmos_ft/ was written against
 export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 echo "glibc: $(ldd --version | head -1)   (framework needs >= 2.35)"

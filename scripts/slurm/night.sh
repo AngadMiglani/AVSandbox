@@ -3,11 +3,12 @@
 #   bash scripts/slurm/night.sh
 set -euo pipefail
 git pull --ff-only
-# Big files go to the shared scratch disk (/usr/xtmp, ~186 TB free); home has a 100 GB quota and one
-# fine-tune checkpoint with optimizer state is ~50 GB. Every job inherits these (sbatch --export=ALL).
+# Big data files go to the shared scratch disk (/usr/xtmp, ~186 TB free): home has a 100 GB quota and one
+# fine-tune checkpoint with optimizer state is ~50 GB. Every job inherits HF_HOME (sbatch --export=ALL).
+# Python envs + the uv cache stay in home: uv's build cleanup fails on xtmp ("Device or resource busy").
 SCRATCH="/usr/xtmp/$USER"
-mkdir -p "$SCRATCH/hf" "$SCRATCH/uv-cache" "$SCRATCH/outputs_cosmos" outputs
-export HF_HOME="$SCRATCH/hf" UV_CACHE_DIR="$SCRATCH/uv-cache" COSMOS_FW="$SCRATCH/cosmos-framework"
+mkdir -p "$SCRATCH/hf" "$SCRATCH/outputs_cosmos" outputs
+export HF_HOME="$SCRATCH/hf"
 [ -e outputs/cosmos ] || ln -s "$SCRATCH/outputs_cosmos" outputs/cosmos   # clips, ft data, ft checkpoints
 ~/.local/bin/uv pip install -q -e ".[dev,learn,rl,cosmos]"
 mkdir -p logs
