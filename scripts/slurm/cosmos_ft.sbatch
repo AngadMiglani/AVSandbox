@@ -12,7 +12,7 @@
 
 set -euo pipefail
 REPO="${SLURM_SUBMIT_DIR}"
-FW="${COSMOS_FW:-$HOME/cosmos-framework}"
+FW="${COSMOS_FW:-/usr/xtmp/$USER/cosmos-framework}"
 ITERS="${ITERS:-10}"
 export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 export DATASET_PATH="$REPO/outputs/cosmos/ft_data"
