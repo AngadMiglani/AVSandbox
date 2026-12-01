@@ -142,3 +142,14 @@ tail -f slurm-*.out      # follow output
 
 No GUI on the cluster: use `--save run.rrd` with `run_mpc.py` and open the `.rrd` locally in
 Rerun, or rely on the GIFs and tables the scripts write.
+
+### Disk on the CS cluster
+
+- **Home** (`/home/users/<netid>`): 100 GB quota (`quota -s`). Python envs, the uv cache, and the
+  cosmos-framework checkout (~35 GB with its env and converted checkpoints) live here.
+- **Scratch** (`/usr/xtmp/<netid>`, shared, ~186 TB free): model downloads (`HF_HOME`) and
+  `outputs/cosmos` (symlinked there by `night.sh`: clips, fine-tune data, fine-tune checkpoints,
+  which are ~50 GB each with optimizer state). Don't put a uv cache or venv on xtmp: uv's build
+  cleanup fails there with `OSError: [Errno 16] Device or resource busy` (NFS).
+- `scripts/slurm/night.sh` queues all the Phase 5 jobs at once. Run `git pull` *before* it: bash
+  reads a script as it runs, so a pull inside it doesn't apply to the run already started.
