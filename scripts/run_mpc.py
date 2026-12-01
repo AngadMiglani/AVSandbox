@@ -8,6 +8,7 @@ Examples:
   python scripts/run_mpc.py --room dead_end
   python scripts/run_mpc.py --room living_room --method random
   python scripts/run_mpc.py --room dead_end --model mlp           # plan with the learned model
+  python scripts/run_mpc.py --room doorway --policy outputs/ppo/lidar/final.zip --click   # watch a PPO policy
   python scripts/run_mpc.py --room doorway --goal 7 4
   python scripts/run_mpc.py --room living_room --goal-object blue_backpack
   python scripts/run_mpc.py --room random --episodes 5          # new random room + task each episode
@@ -38,6 +39,7 @@ def parse_args():
     ap.add_argument("--room", default="dead_end", help=f"one of {list_rooms()} or 'random'")
     ap.add_argument("--method", default="mppi", choices=["mppi", "random"])
     ap.add_argument("--model", default="bicycle", help="dynamics model: bicycle | mlp | path/to/model.npz")
+    ap.add_argument("--policy", help="drive with a trained PPO policy (.zip) instead of the planner")
     ap.add_argument("--n", type=int, default=64, help="candidates per step")
     ap.add_argument("--horizon", type=int, default=40, help="steps (20 Hz), 40 = 2 s")
     ap.add_argument("--goal", type=float, nargs=2, metavar=("X", "Y"))
@@ -67,7 +69,12 @@ def main():
         from sandbox.dynamics.learned_state import DEFAULT_PATH, LearnedStateDynamics
 
         model = LearnedStateDynamics(DEFAULT_PATH if args.model == "mlp" else args.model)
-    agent = Agent(env, model, mpc, rng=rng)
+    if args.policy:
+        from sandbox.rl.nav_env import PPOAgent
+
+        agent = PPOAgent(args.policy)  # no imagination: plan is None, nothing to draw but the car
+    else:
+        agent = Agent(env, model, mpc, rng=rng)
 
     viz = None
     if not args.no_rerun:
@@ -104,15 +111,16 @@ def main():
         while True:
             t0 = time.perf_counter()
             action, plan, sinfo = agent.act(env, env.goal)
-            plan_ms.append(plan.plan_time * 1000)
+            plan_ms.append(plan.plan_time * 1000 if plan is not None else 0.0)
             _, _, term, trunc, info = env.step(action)
             if viz:
                 # Plans are logged at the step they were made, alongside the state they started from.
                 viz.log_step(env, action, info)
                 ref = None
-                if model is not truth:  # overlay where the true physics says the chosen plan goes
+                if plan is not None and model is not truth:  # overlay where the true physics says the chosen plan goes
                     ref = truth.predict(plan.obs, plan.applied_sequence()[None]).states[0]
-                viz.log_plan(plan, car, sinfo, reference_states=ref)
+                if plan is not None:
+                    viz.log_plan(plan, car, sinfo, reference_states=ref)
             if not args.fast:
                 time.sleep(max(0.0, car.dt - (time.perf_counter() - t0)))
             if win:
@@ -189,7 +197,7 @@ class MapWindow:
         from sandbox.goals.geometry import body_centers
 
         paths = []
-        if plan.rollout.states is not None:
+        if plan is not None and plan.rollout.states is not None:
             bc = body_centers(plan.rollout.states, env.car_params)
             order = np.argsort(-plan.score.total)  # worst first, best drawn last
             for rank, i in enumerate(order):
