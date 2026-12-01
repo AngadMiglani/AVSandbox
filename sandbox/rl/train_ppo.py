@@ -30,7 +30,9 @@ from sandbox.evaluation import EVAL_NOISE, evaluate, make_tasks, summarize
 from sandbox.rl.nav_env import REWARDS, NavEnv, NavObsConfig, PPOAgent, RewardConfig, save_obs_config
 from sandbox.viz.topdown import TopDownRenderer
 
-SHOWCASE = dict(room="doorway")  # its config start/goal: through the doorway into the other room
+SHOWCASE = dict(room="doorway")
+DISPLAY = {"lidar": "lidar, original reward", "lidar_stuck": "+ lingering penalty",
+           "lidar_exp_prox": "+ exp. stuck & wall clearance", "lidar_map": "+ map hint"}  # its config start/goal: through the doorway into the other room
 
 
 def make_env(cfg: NavObsConfig, seed: int, reward: RewardConfig | None = None):
@@ -129,19 +131,21 @@ def plot_curves(runs: list[Path], out_png: Path, mpc_success: float | None = Non
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    colors = ["#257de0", "#00b894", "#f2a600"]  # categorical slots 1, 3, 4 (orange = reference)
+    colors = ["#257de0", "#00b894", "#f2a600", "#ee7fac"]  # categorical slots 1, 3, 4, 5 (orange = reference)
     fig, ax = plt.subplots(figsize=(7, 4), dpi=150)
     for i, run in enumerate(runs):
         curve = [c for c in json.loads((run / "learning_curve.json").read_text()) if c["label"] != "final"]
         x = [c["steps"] / 1e6 for c in curve]
         y = [100 * c["success"] for c in curve]
-        ax.plot(x, y, color=colors[i % len(colors)], linewidth=2, marker="o", markersize=4, label=f"PPO ({run.name})")
-        ax.text(x[-1], y[-1] + 2, run.name, color="#1f1f1f", fontsize=8, ha="right", va="bottom")
+        name = DISPLAY.get(run.name, run.name)
+        ax.plot(x, y, color=colors[i % len(colors)], linewidth=2, marker="o", markersize=4, label=f"PPO: {name}")
+        ax.text(x[-1] + 0.04, y[-1], f"{y[-1]:.0f}%", color="#1f1f1f", fontsize=8, ha="left", va="center")
     if mpc_success is not None:
         ax.axhline(100 * mpc_success, color="#f47230", linewidth=2, linestyle=(0, (5, 3)), label="MPPI + true physics")
         ax.text(0.01, 100 * mpc_success - 2, "MPC (true physics)", color="#1f1f1f", fontsize=8, va="top",
                 transform=ax.get_yaxis_transform())
     ax.set_ylim(0, 105)
+    ax.set_xlim(0, 2.3)
     ax.set_xlabel("PPO training steps (millions)", fontsize=9, color="#6b6b6b")
     ax.set_title("Closed-loop success rate (%) on the eval tasks", fontsize=10, color="#1f1f1f", loc="left")
     ax.grid(True, axis="y", color="#e6e6e6")
@@ -149,12 +153,39 @@ def plot_curves(runs: list[Path], out_png: Path, mpc_success: float | None = Non
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     ax.tick_params(colors="#6b6b6b", labelsize=8)
-    ax.legend(frameon=False, fontsize=8, loc="center right")
+    ax.legend(frameon=False, fontsize=8, loc="lower right")
     fig.tight_layout()
     out_png.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_png, facecolor="white")
     plt.close(fig)
     print(f"wrote {out_png}")
+
+
+def montage_gif(runs: list[Path], out_gif: Path, cols: int = 2):
+    """Grid GIF of each run's final showcase GIF (same doorway task), padded to the longest."""
+    from PIL import ImageSequence
+
+    clips = []
+    for run in runs:
+        im = Image.open(run / "videos" / "ppo_final.gif")
+        frames = [f.convert("RGB") for f in ImageSequence.Iterator(im)]
+        for f in frames:
+            d = ImageDraw.Draw(f)
+            d.rectangle([0, f.height - 16, f.width, f.height], fill=(255, 255, 255))
+            d.text((4, f.height - 14), f"PPO: {DISPLAY.get(run.name, run.name)}", fill=(20, 20, 20))
+        clips.append(frames)
+    n = max(len(c) for c in clips)
+    w, h = clips[0][0].size
+    rows = (len(clips) + cols - 1) // cols
+    out = []
+    for k in range(n):
+        canvas = Image.new("RGB", (w * cols, h * rows), (255, 255, 255))
+        for i, c in enumerate(clips):
+            canvas.paste(c[min(k, len(c) - 1)], ((i % cols) * w, (i // cols) * h))
+        out.append(canvas)
+    out_gif.parent.mkdir(parents=True, exist_ok=True)
+    out[0].save(out_gif, save_all=True, append_images=out[1:], duration=100, loop=0, optimize=True)
+    print(f"wrote {out_gif} ({len(out)} frames)")
 
 
 def main():
@@ -178,7 +209,10 @@ def main():
     args = ap.parse_args()
 
     if args.plot:
-        plot_curves([Path(p) for p in args.plot], Path(args.figure), args.mpc_success)
+        runs = [Path(p) for p in args.plot]
+        plot_curves(runs, Path(args.figure), args.mpc_success)
+        if all((r / "videos" / "ppo_final.gif").exists() for r in runs):
+            montage_gif(runs, Path(args.figure).with_name("ppo_doorway.gif"))
         return
     out = Path(args.out)
     run = out / args.name
