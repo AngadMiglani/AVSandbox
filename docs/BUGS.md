@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 12 | 2026-12-01 | cluster / NuRec | Renderer container pull OOM-killed; uv builds fail on NFS home too | (this commit) |
 | 11 | 2026-12-01 | cluster / fine-tuning | 10k-step fine-tune crashed at step 1000 (LR schedule ran out) | `0180cb7` |
 | 10 | 2026-12-01 | cluster / fine-tuning | Fine-tune smoke test segfaulted in NCCL before step 1 | `f9da10d` |
 | 9 | 2026-12-01 | cluster / fine-tuning | Fine-tune setup died: framework couldn't find `uv` | `894ee55` |
@@ -19,6 +20,30 @@ Add an entry for every fix. Template at the bottom.
 | 3 | 2026-11-30 | viz | `run_manual.py` crashes: Rerun viewer not found | `86cbe83` |
 | 2 | 2026-11-30 | env / camera | Overflow warning from shading columns where the ray hits nothing | `fd192f5` |
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
+
+---
+
+## 12. Renderer container pull OOM-killed; uv builds fail on NFS home too
+
+**Seen:** (a) `nre_pull.sbatch` (job 13987819, 32 GB) died in `mksquashfs` with "Detected 1 oom_kill
+event" while turning NVIDIA's 14 GB NRE image into a `.sif`. (b) Installing the new `nurec` extra
+in `~/AVSandbox` failed: `error: [Errno 39] Directory not empty: ~/.cache/uv/builds-v0/...egg-info`.
+
+**Cause:** (a) Apptainer's build directory was `/tmp`, which on the compute nodes is a RAM disk
+(tmpfs), so the unpacked image counted against the job's memory. (b) home is NFS like xtmp (#9's
+neighbor in COMPUTE.md); uv's temporary build folder can't always be deleted there.
+
+**Fix:** (a) `APPTAINER_TMPDIR=/usr/xtmp/$USER/nurec/apptainer-tmp` (removed at exit), 64 GB.
+(b) install with `UV_CACHE_DIR=/tmp/$USER-uv UV_LINK_MODE=copy` (node-local), in `night.sh` and
+COMPUTE.md.
+
+**Verified:** (b) the install succeeded and `sandbox.nurec.client` compiles its protos on the
+cluster. (a) see the re-queued pull job.
+
+**Regression test:** `tests/test_slurm.py::test_apptainer_build_does_not_use_the_tmpfs_tmp`.
+
+**Lesson:** on this cluster, `/tmp` is memory and home/xtmp are NFS; pick the disk by file size and
+by whether the tool deletes as it goes.
 
 ---
 

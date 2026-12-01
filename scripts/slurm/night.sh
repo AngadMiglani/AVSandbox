@@ -10,7 +10,7 @@ SCRATCH="/usr/xtmp/$USER"
 mkdir -p "$SCRATCH/hf" "$SCRATCH/outputs_cosmos" outputs
 export HF_HOME="$SCRATCH/hf"
 [ -e outputs/cosmos ] || ln -s "$SCRATCH/outputs_cosmos" outputs/cosmos   # clips, ft data, ft checkpoints
-~/.local/bin/uv pip install -q -e ".[dev,learn,rl,cosmos]"
+UV_CACHE_DIR="/tmp/$USER-uv" UV_LINK_MODE=copy ~/.local/bin/uv pip install -q -e ".[dev,learn,rl,cosmos,nurec]"  # local cache: NFS breaks uv builds
 mkdir -p logs
 zs=$(sbatch --parsable scripts/slurm/cosmos_zero_shot.sbatch)                       # downloads the model first
 zs1=$(sbatch --parsable --dependency=afterany:$zs \

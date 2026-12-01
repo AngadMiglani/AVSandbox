@@ -1,4 +1,4 @@
-"""Checks on the cluster job scripts (BUGS.md #9, #10, #11): things that only fail hours in, on the cluster."""
+"""Checks on the cluster job scripts (BUGS.md #9-#12): things that only fail hours in, on the cluster."""
 
 from pathlib import Path
 
@@ -24,3 +24,10 @@ def test_finetune_job_stretches_the_lr_schedule_to_the_run_length():
     # the experiment's LR cycle is 1000 steps; past it the scheduler indexes cycle None and crashes
     text = (SLURM / "cosmos_ft.sbatch").read_text()
     assert '"scheduler.cycle_lengths=[$ITERS]"' in text and 'trainer.max_iter="$ITERS"' in text
+
+
+def test_apptainer_build_does_not_use_the_tmpfs_tmp():
+    # /tmp on the cluster nodes is a RAM disk; building the 14 GB NRE image there OOM-killed the job
+    text = (SLURM / "nre_pull.sbatch").read_text()
+    line = next(x for x in text.splitlines() if x.startswith("export APPTAINER_TMPDIR="))
+    assert "/tmp" not in line.split("=", 1)[1].replace("-tmp", "")

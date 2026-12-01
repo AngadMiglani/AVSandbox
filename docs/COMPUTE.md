@@ -149,7 +149,11 @@ Rerun, or rely on the GIFs and tables the scripts write.
   cosmos-framework checkout (~35 GB with its env and converted checkpoints) live here.
 - **Scratch** (`/usr/xtmp/<netid>`, shared, ~186 TB free): model downloads (`HF_HOME`) and
   `outputs/cosmos` (symlinked there by `night.sh`: clips, fine-tune data, fine-tune checkpoints,
-  which are ~50 GB each with optimizer state). Don't put a uv cache or venv on xtmp: uv's build
-  cleanup fails there with `OSError: [Errno 16] Device or resource busy` (NFS).
+  which are ~24 GB each with optimizer state). Home and xtmp are both NFS, and uv's build cleanup can
+  fail on either (`Device or resource busy` / `Directory not empty`). Install with a node-local cache:
+  `UV_CACHE_DIR=/tmp/$USER-uv UV_LINK_MODE=copy ~/.local/bin/uv pip install -e ".[...]"`.
+- `/tmp` on the nodes is a RAM disk (tmpfs): big temporary files there count against the job's memory
+  (an Apptainer image build OOM-killed a 32 GB job). Use `/usr/xtmp/$USER/...` for those.
+- Apptainer is installed (`apptainer pull docker://...` runs Docker images without root); Docker isn't.
 - `scripts/slurm/night.sh` queues all the Phase 5 jobs at once. Run `git pull` *before* it: bash
   reads a script as it runs, so a pull inside it doesn't apply to the run already started.
