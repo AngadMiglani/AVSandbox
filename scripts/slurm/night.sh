@@ -11,5 +11,10 @@ zs1=$(sbatch --parsable --dependency=afterany:$zs \
 clips=$(sbatch --parsable --export=ALL,N=2000 scripts/slurm/make_clips.sbatch)       # fine-tuning data (CPU)
 probe=$(sbatch --parsable scripts/slurm/train_probe.sbatch)
 mpc=$(sbatch --parsable --dependency=afterok:$zs --export=ALL,ROOM=corridor,COLLISION=map scripts/slurm/cosmos_mpc.sbatch)
+# fine-tuning chain: framework setup after the clips, a 10-step smoke test, then the 1000-step pilot
+setup=$(sbatch --parsable --dependency=afterok:$clips scripts/slurm/cosmos_ft_setup.sbatch)
+smoke=$(sbatch --parsable --dependency=afterok:$setup --export=ALL,ITERS=10 scripts/slurm/cosmos_ft.sbatch)
+pilot=$(sbatch --parsable --dependency=afterok:$smoke --export=ALL,ITERS=1000 scripts/slurm/cosmos_ft.sbatch)
 echo "queued: zero-shot $zs, zero-shot ws1 $zs1, clips $clips, probe $probe, cosmos MPC $mpc"
+echo "        fine-tune: setup $setup -> smoke $smoke -> pilot $pilot"
 squeue -u "$USER"
