@@ -113,3 +113,18 @@ def test_stuck_penalty_and_cutoff():
     assert rewards["stuck"][2] and rewards["stuck"][1] == STUCK_REWARD.stuck_truncate  # cut off after 15 s
     assert rewards["stuck"][0] < rewards["plain"][0] * 300 / 400 - 4  # sitting still now costs a lot more
     assert rewards["stuck"][3] > 1.0  # the observation says "stuck for a long time"
+
+
+def test_exp_prox_reward_bounds_and_proximity():
+    from sandbox.rl.nav_env import EXP_PROX_REWARD, outline_clearance
+
+    rw = EXP_PROX_REWARD
+    assert rw.stuck_cost(rw.stuck_after) == 0.0  # grace period
+    assert rw.stuck_cost(rw.stuck_after + 100) > 2.5 * rw.stuck_cost(rw.stuck_after + 50)  # grows exponentially
+    assert rw.worst_stuck_total() < rw.collision  # crashing on purpose never pays
+    env = NavEnv(NavObsConfig(stuck_timer=True), car=CarParams(), reward=rw)
+    env.reset(seed=0)
+    env.env.reset(seed=0, options={"room": "corridor", "start": (1.0, 0.8, 0.0), "goal": Goal((7.4, 0.8))})
+    assert outline_clearance(env.env) > 0.5  # mid-corridor: 0.7 m to either wall
+    env.env.reset(seed=0, options={"start": (1.0, 0.18, 0.0)})  # right side 8 cm from the south wall
+    assert abs(outline_clearance(env.env) - 0.08) < 0.005

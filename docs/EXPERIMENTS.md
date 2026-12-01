@@ -6,8 +6,60 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 4 | 2026-11-30 | PPO gets the map's which-way hint (geodesic gradient) | `train_ppo.py --nav-hint` | measured: fixes the doorway |
+| 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | training |
 | 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | training |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
+
+---
+
+## 4. Give PPO the map's which-way hint
+
+**Why:** test whether the lidar policy fails the doorway for lack of *information* (where is the
+door?) rather than exploration or reward. The MPC scorer has the whole map; this gives PPO the
+same knowledge in compact form.
+
+**Change:** `NavObsConfig(nav_hint=True)`: the observation adds the direction of steepest descent
+of the geodesic cost-to-go (in the car frame) and its value. Inside the dead-end trap facing the
+goal, the hint points back out of the trap.
+
+**Run:** `python -m sandbox.rl.train_ppo --name lidar_map --nav-hint`
+
+**Result** (40 doorway tasks, no epsilon):
+
+| policy | goal through the door (31) | same room (9) |
+|---|---|---|
+| lidar only, 2M steps | 9 reached, 9 crash, 13 stuck | 7 reached |
+| lidar + map hint, 1.5M steps | **29 reached, 2 crash, 0 stuck** | **9 reached** |
+
+**Takeaway:** the doorway failure was missing information. Full 50-task eval pending.
+
+---
+
+## 3. Exponential no-progress penalty + wall-clearance penalty
+
+**Proposed by:** the user: "exponentially increasing function for time spent at the same spot, and
+distance between car perimeter and wall detected".
+
+**Problem it targets:** (a) idea 2's constant penalty charges a careful 3-point turn the same per
+step as a 10 s stall; an exponential keeps short pauses nearly free and makes long stalls costly.
+(b) the policy only learns about walls from the -10 at impact; a clearance penalty gives a dense
+warning signal before it.
+
+**Change (`EXP_PROX_REWARD` in `sandbox/rl/nav_env.py`):**
+- No-progress penalty per step = 0.003 x (2^(k/50) - 1) for k steps past the 2 s grace period
+  (doubles every 2.5 s); episode still ends after 15 s without progress.
+- Safeguard: an exponential eventually beats any fixed crash penalty, which would make crashing
+  on purpose the cheapest escape. With the 15 s cutoff the worst-case total is 8.3 < 10 collision
+  (`RewardConfig.worst_stuck_total()`, checked by a test).
+- Clearance: distance from 16 points on the car's outline (the rectangle perimeter) to the nearest
+  solid; penalty 0.05 x ((0.15 - clearance) / 0.15)^2 per step when closer than 15 cm. The doorway
+  leaves ~25 cm per side, so driving through it is free.
+- Stuck timer in the observation (as in idea 2).
+
+**Run:** `python -m sandbox.rl.train_ppo --name lidar_exp_prox --reward exp_prox`
+
+**Result:** pending.
 
 ---
 
@@ -35,7 +87,8 @@ hovering in place is a "safe" strategy the policy learned to prefer over trying 
 **Run:** `python -m sandbox.rl.train_ppo --name lidar_stuck --stuck` (2M steps), then the doorway
 split test (goal through the door vs. same room) and the 50-task eval.
 
-**Result:** pending.
+**Result:** pending (at 0.5M of 2M steps: 10/31 through the door, 2/9 same room; too early to judge,
+the lidar baseline was also weak at 0.5M).
 
 ---
 

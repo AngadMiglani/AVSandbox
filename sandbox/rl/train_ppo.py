@@ -8,6 +8,7 @@ Examples:
   python -m sandbox.rl.train_ppo --name lidar                   # rays + goal vector only
   python -m sandbox.rl.train_ppo --name lidar_map --nav-hint    # + the map's which-way hint
   python -m sandbox.rl.train_ppo --name lidar_stuck --stuck     # + no-progress penalty and stuck timer
+  python -m sandbox.rl.train_ppo --name lidar_exp_prox --reward exp_prox   # exponential + wall-clearance
   python -m sandbox.rl.train_ppo --plot outputs/ppo/lidar outputs/ppo/lidar_map   # combined curve
 """
 
@@ -26,7 +27,7 @@ from PIL import Image, ImageDraw
 from sandbox.env.car import CarParams
 from sandbox.env.rc_env import RCCarEnv
 from sandbox.evaluation import EVAL_NOISE, evaluate, make_tasks, summarize
-from sandbox.rl.nav_env import STUCK_REWARD, NavEnv, NavObsConfig, PPOAgent, RewardConfig, save_obs_config
+from sandbox.rl.nav_env import REWARDS, NavEnv, NavObsConfig, PPOAgent, RewardConfig, save_obs_config
 from sandbox.viz.topdown import TopDownRenderer
 
 SHOWCASE = dict(room="doorway")  # its config start/goal: through the doorway into the other room
@@ -160,8 +161,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--name", default="lidar")
     ap.add_argument("--nav-hint", action="store_true", help="add the geodesic which-way hint to the observation")
-    ap.add_argument("--stuck", action="store_true",
-                    help="no-progress penalty + 15 s no-progress cutoff in the reward, stuck timer in the observation")
+    ap.add_argument("--stuck", action="store_true", help="shorthand for --reward stuck")
+    ap.add_argument("--reward", choices=list(REWARDS), default="default",
+                    help="default | stuck (constant no-progress penalty) | exp_prox (exponential no-progress "
+                         "penalty + outline-to-wall clearance penalty); non-default adds the stuck timer input")
     ap.add_argument("--steps", type=int, default=2_000_000)
     ap.add_argument("--envs", type=int, default=4)
     ap.add_argument("--ckpt-every", type=int, default=250_000)
@@ -180,9 +183,9 @@ def main():
     out = Path(args.out)
     run = out / args.name
     if not args.eval_only:
-        cfg = NavObsConfig(nav_hint=args.nav_hint, stuck_timer=args.stuck)
-        run = train(args.name, cfg, args.steps, args.envs, args.ckpt_every, out, args.seed,
-                    STUCK_REWARD if args.stuck else None)
+        reward = "stuck" if args.stuck else args.reward
+        cfg = NavObsConfig(nav_hint=args.nav_hint, stuck_timer=reward != "default")
+        run = train(args.name, cfg, args.steps, args.envs, args.ckpt_every, out, args.seed, REWARDS[reward])
     evaluate_run(run, args.eval_runs)
 
 

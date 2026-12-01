@@ -30,7 +30,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
-from sandbox.env.car import IH, CarParams
+from sandbox.env.car import IH, CarParams, car_footprint
 from sandbox.env.rc_env import RCCarEnv
 from sandbox.env.room import list_rooms, load_room, random_room, sample_start_goal
 from sandbox.goals.geometry import body_centers
@@ -59,10 +59,41 @@ class RewardConfig:
     stuck_penalty: float = 0.0  # per step once stuck (0 = off, the original reward)
     stuck_after: int = 40  # steps (2 s) without a new best distance before the penalty starts
     stuck_truncate: int | None = None  # end the episode after this many steps without progress
+    stuck_shape: str = "linear"  # linear: constant per step | exp: doubles every `stuck_doubling` steps
+    stuck_doubling: int = 50  # steps (2.5 s)
+    proximity: float = 0.0  # per step at zero clearance between the car's outline and a solid (0 = off)
+    proximity_margin: float = 0.15  # m; no penalty beyond this clearance
+
+    def stuck_cost(self, steps_stuck: int) -> float:
+        k = steps_stuck - self.stuck_after
+        if not self.stuck_penalty or k <= 0:
+            return 0.0
+        if self.stuck_shape == "exp":
+            return self.stuck_penalty * (2.0 ** (k / self.stuck_doubling) - 1.0)
+        return self.stuck_penalty
+
+    def worst_stuck_total(self) -> float:
+        """Most the stuck + time penalties can add up to before the no-progress cutoff."""
+        if self.stuck_truncate is None:
+            return float("inf") if self.stuck_penalty else 0.0
+        return sum(self.stuck_cost(k) + self.time for k in range(self.stuck_after + 1, self.stuck_truncate + 1))
 
 
+# Idea 2 (docs/EXPERIMENTS.md): constant no-progress penalty. Worst case 6.5 < 10 collision.
 STUCK_REWARD = RewardConfig(collision=10.0, stuck_penalty=0.02, stuck_after=40, stuck_truncate=300)
-# worst case stuck: (300 - 40) * (0.02 + 0.005) = 6.5 < 10 collision, so crashing never pays.
+# Idea 3: exponentially growing no-progress penalty + car-outline clearance penalty.
+# Worst-case stuck total 8.3 < 10 collision (worst_stuck_total), so crashing on purpose never pays.
+EXP_PROX_REWARD = RewardConfig(collision=10.0, stuck_penalty=0.003, stuck_after=40, stuck_truncate=300,
+                               stuck_shape="exp", stuck_doubling=50, proximity=0.05, proximity_margin=0.15)
+REWARDS = {"default": RewardConfig(), "stuck": STUCK_REWARD, "exp_prox": EXP_PROX_REWARD}
+
+
+def outline_clearance(env: RCCarEnv, per_edge: int = 4) -> float:
+    """Smallest distance (m) from the car's outline (rectangle perimeter) to any solid."""
+    corners = car_footprint(env.car.state.to_array(), env.car_params)
+    t = np.arange(per_edge)[:, None] / per_edge
+    pts = np.concatenate([corners[i] + t * (corners[(i + 1) % 4] - corners[i]) for i in range(4)])
+    return float(env.room.sdf(pts).min())
 
 
 class ProgressTracker:
@@ -153,8 +184,10 @@ class NavEnv(gym.Env):
         r = rw.progress * (self.geo - geo) - rw.time
         self.geo = geo
         stuck = self.progress.update(geo)
-        if rw.stuck_penalty and stuck > rw.stuck_after:
-            r -= rw.stuck_penalty
+        r -= rw.stuck_cost(stuck)
+        if rw.proximity:
+            gap = max(0.0, rw.proximity_margin - outline_clearance(self.env)) / rw.proximity_margin
+            r -= rw.proximity * gap**2
         if rw.stuck_truncate is not None and stuck >= rw.stuck_truncate:
             trunc = True
             info = dict(info, stuck_truncated=True)
