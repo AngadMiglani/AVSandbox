@@ -17,9 +17,15 @@ So the cluster matters for Phase 5, and it's a nice speedup for Phase 4 sweeps.
 
 ### 1. Duke CS department cluster (best fit; CS students have access)
 
-- **Account:** CS students get a CS account. The public pages only describe faculty-sponsored
-  accounts (Standard Account form, apps.cs.duke.edu/accounts/individual), which is the route for
-  non-CS students and guests.
+- **Account:** declared CS majors should already have one (per a CS course setup page,
+  [CS 372](https://sites.duke.edu/cs372s26/setup/)); students in a CS course get one
+  automatically in the second week of classes. Faculty can also request one (Standard Account
+  form, apps.cs.duke.edu/accounts/individual) for anyone else. No separate step for GPUs: pick
+  `--partition=compsci-gpu` in the job script.
+- **Prereqs:** Duke NetID password + Duo MFA (no separate CS password). Optional: add an SSH key
+  at the OIT Account Self-Service portal (idms-web-selfservice.oit.duke.edu/advanced).
+- **Web option:** JupyterLab via Open OnDemand at https://ondemand.cs.duke.edu (pick
+  compsci-gpu and 1 GPU).
   ([accounts](https://computing.cs.duke.edu/access/accounts), [CSL accounts](https://cs.duke.edu/csl/accounts))
 - **Login:** `ssh <netid>@login.cs.duke.edu` (NetID + password). Submit Slurm jobs from there.
 - **Partitions:** `compsci` (CPU; "if unsure, use compsci") and `compsci-gpu` (GPU only; don't
