@@ -3,6 +3,7 @@
 # Needs: scripts/slurm/nre_pull.sbatch done, a scene in /usr/xtmp/$USER/nurec/scenes (docs/NUREC.md).
 # Usage: sbatch scripts/slurm/nurec_render_test.sbatch      -> outputs/nurec/render_test/grid.png
 #        ARGS="--at 0.6" sbatch scripts/slurm/nurec_render_test.sbatch
+#        SCRIPT=scripts/nurec_drive_video.py sbatch scripts/slurm/nurec_render_test.sbatch   (drive video)
 #SBATCH --job-name=rc-nurec-test
 #SBATCH --partition=compsci-gpu
 #SBATCH --gres=gpu:rtx_pro_6000:1
@@ -32,6 +33,6 @@ trap 'kill $SERVER 2>/dev/null || true' EXIT
 sleep 5
 kill -0 $SERVER || { echo "NRE server exited:"; tail -50 "slurm-nre-server-$SLURM_JOB_ID.log"; exit 1; }
 VIDEO=$(ls "$NUREC"/scenes/sample_set/*/*/camera_front_wide_120fov.mp4 2>/dev/null | head -1 || true)
-.venv/bin/python -u scripts/nurec_render_test.py --address "127.0.0.1:$PORT" ${VIDEO:+--video "$VIDEO"} ${ARGS:-} \
+.venv/bin/python -u "${SCRIPT:-scripts/nurec_render_test.py}" --address "127.0.0.1:$PORT" ${VIDEO:+--video "$VIDEO"} ${ARGS:-} \
   || { echo "--- server log"; tail -60 "slurm-nre-server-$SLURM_JOB_ID.log"; exit 1; }
 echo "--- server log (tail)"; tail -15 "slurm-nre-server-$SLURM_JOB_ID.log"
