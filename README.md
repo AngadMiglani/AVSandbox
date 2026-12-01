@@ -15,7 +15,7 @@ Docs: [docs/SPEC.md](docs/SPEC.md) (build spec), [docs/BUGS.md](docs/BUGS.md) (e
 |---|---|---|
 | 1 | Sandbox, camera, Rerun view, keyboard driving | done |
 | 2 | MPC with ground-truth dynamics | done (50-run eval: 100% MPPI, 100% random shooting) |
-| 3 | Learned dynamics (MLP) | not started |
+| 3 | Learned dynamics (MLP) | done (learned-model MPC 100% vs. 100% ground truth; data-scaling plot) |
 | 4 | PPO baseline | not started |
 | 5 | Cosmos 3 world model (GPU) | not started |
 | 6 | Natural-language goals | not started |
@@ -24,7 +24,7 @@ Docs: [docs/SPEC.md](docs/SPEC.md) (build spec), [docs/BUGS.md](docs/BUGS.md) (e
 
 ```bash
 uv venv --python 3.13 .venv
-uv pip install -e ".[manual,dev]"
+uv pip install -e ".[manual,dev,learn]"
 source .venv/bin/activate
 pytest
 ```
@@ -103,17 +103,75 @@ reachable goal at least 1.5 m away. Results go to `outputs/eval/`. Current numbe
 
 The max planning time is the first step of each episode, which builds the goal's cost-to-go field.
 
+## Learn the dynamics (Phase 3)
+
+```bash
+python scripts/collect_data.py --episodes 400 --out episodes/train          # ~1 min, 4 workers
+python scripts/collect_data.py --episodes 60 --out episodes/val --seed 7
+python scripts/train_dynamics.py --data episodes/train --val-data episodes/val   # ~25 s, writes models/dynamics_mlp.npz
+python scripts/evaluate.py --methods mppi --models bicycle mlp
+python scripts/run_mpc.py --room dead_end --model mlp                       # plan with the learned model
+python scripts/data_scaling.py                                              # ~13 min, the "watch it learn" plot
+```
+
+**Data.** `collect_data.py` mixes three policies over the config rooms and random rooms:
+ground-truth MPC (clean driving), noisy MPC (heavy action noise and random bursts: near-misses,
+~25% collisions) and smooth random driving (reverse, hard turns, ~95% collisions). Top speed is
+randomized per episode (0.8-1.3 m/s). Episodes follow the spec schema
+(`episodes/<id>/meta.json`, `steps.parquet`, optional `frames/`).
+
+**Model.** `LearnedStateDynamics` is a 2x128 MLP. Input: speed + the last 4 *applied* commands
+(what a real car knows; it never sees the simulator's hidden steering angle, so it has to learn
+the servo/ESC lag from the command history). Output: per-step motion in the car's own frame
+(forward, left, dheading, dspeed), integrated autoregressively over the horizon. Trained
+multi-step (rolls itself out over 1 s windows, losses on motion and integrated pose). Inference
+is numpy; the planner never imports torch. The only interface change was an optional
+`Observation.action_history`.
+
+**Results** (held-out episodes; closed loop on the same 50 eval tasks, noise on):
+
+| dynamics model | open-loop error 0.5 s / 1 s / 2 s | closed-loop success | collisions | plan ms |
+|---|---|---|---|---|
+| true physics (bicycle, per-episode params) | 0.9 / 1.4 / 2.5 cm | 100% | 0% | 4.1 |
+| learned MLP (400 episodes, 51 min of driving) | 1.4 / 2.9 / 6.4 cm | 100% | 0% | 7.3 |
+
+**Watch it learn** (`docs/figures/data_scaling.png`): each point is a fresh MLP trained on the
+first N episodes, then used by MPPI on the 50 eval tasks.
+
+![data scaling](docs/figures/data_scaling.png)
+
+| training episodes | driving | success | collision | open-loop error 2 s |
+|---|---|---|---|---|
+| 1 | 2.5 s | 40% | 30% | 56 cm |
+| 2 | 6 s | 58% | 12% | 52 cm |
+| 5 | 44 s | 100% | 0% | 7.9 cm |
+| 40 | 5 min | 100% | 0% | 7.8 cm |
+| 400 | 51 min | 100% | 0% | 6.5 cm |
+
+Closed-loop success saturates by ~1 minute of driving: replanning at 20 Hz with a geodesic
+cost corrects for a few cm of model error. Open-loop error keeps improving slowly with more
+data but stays ~2.5x the true physics (some of that is the unpredictable action noise and the
+per-episode top speed, which the model can only infer from recent motion).
+
+In Rerun, `--model mlp` adds a thin black "true physics" line: the chosen plan re-rolled
+through the real dynamics. The gap between it and the blue imagined plan is the model's error,
+also plotted live under Planner (`model_error_1s_m`, `model_error_2s_m`).
+
 ## Layout
 
 ```
 configs/rooms/        room layouts (yaml): walls, named/colored objects, start, goal
 sandbox/env/          car.py (bicycle model), room.py (geometry, collision, SDF, random rooms),
                       camera.py (raycaster), rc_env.py (gymnasium env)
-sandbox/dynamics/     base.py (Observation / Rollout / DynamicsModel), bicycle.py (ground truth)
+sandbox/dynamics/     base.py (Observation / Rollout / DynamicsModel), bicycle.py (ground truth),
+                      learned_state.py (MLP, numpy inference), train_mlp.py (torch training, open-loop eval)
+sandbox/data/         logger.py (episode schema), dataset.py (loading, applied commands, windows)
+models/               dynamics_mlp.npz (trained MLP, 150 KB)
 sandbox/goals/        schema.py (Goal), geometry.py (goal distance)
 sandbox/planner/      sampler.py, scorer.py, costmap.py, mpc.py, safety.py, runner.py
 sandbox/viz/          rerun_viz.py (all Rerun drawing), topdown.py (PIL top-down raster)
-scripts/              run_manual.py, run_mpc.py, evaluate.py
+scripts/              run_manual.py, run_mpc.py, evaluate.py, collect_data.py, train_dynamics.py,
+                      data_scaling.py
 tests/
 ```
 

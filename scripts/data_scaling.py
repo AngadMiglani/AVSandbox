@@ -73,10 +73,16 @@ def plot(results: dict, ref: dict, path: Path):
     a2.axhline(100 * ref["open_loop"]["pos_2.0s"], color=ORANGE, linewidth=2, linestyle=(0, (5, 3)),
                label="true physics (reference)")
     a2.set_yscale("log")
+    from matplotlib.ticker import FixedLocator, NullLocator
+
+    a2.yaxis.set_major_locator(FixedLocator([2, 5, 10, 20, 50]))
+    a2.yaxis.set_minor_locator(NullLocator())
+    a2.set_yticklabels(["2", "5", "10", "20", "50"])
+    a2.set_ylim(1.5, 80)
     a2.set_title("Open-loop position error after 2 s (cm, held-out episodes)", fontsize=10, color=INK, loc="left")
     a2.text(sizes[-1], err[-1] * 1.25, "learned MLP", color=INK, fontsize=8, ha="right", va="bottom")
-    a2.text(sizes[0], 100 * ref["open_loop"]["pos_2.0s"] * 0.8, "true physics", color=INK, fontsize=8,
-            ha="left", va="top")
+    a2.text(sizes[-1], 100 * ref["open_loop"]["pos_2.0s"] * 1.12, "true physics", color=INK, fontsize=8,
+            ha="right", va="bottom")
 
     handles, labels = a1.get_legend_handles_labels()
     fig.legend(handles, labels, loc="upper center", ncol=2, frameon=False, fontsize=9, labelcolor=INK)
@@ -95,7 +101,13 @@ def main():
     ap.add_argument("--iters", type=int, default=2000)
     ap.add_argument("--out", default="outputs")
     ap.add_argument("--figure", default="docs/figures/data_scaling.png")
+    ap.add_argument("--replot", action="store_true", help="only redraw the figure from <out>/data_scaling.json")
     args = ap.parse_args()
+    if args.replot:
+        saved = json.loads((Path(args.out) / "data_scaling.json").read_text())
+        plot(saved["results"], saved["reference"], Path(args.figure))
+        print(f"wrote {args.figure}")
+        return
 
     train_all = load_episodes(args.data)
     order = np.random.default_rng(0).permutation(len(train_all))  # nested subsets: N=10 contains N=5

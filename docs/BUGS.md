@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 8 | 2026-11-30 | eval / learning | Open-loop reference model used the wrong top speed | (Phase 3) |
 | 7 | 2026-11-30 | planner / cost-to-go | Car parks on the wrong side of a thin wall from the goal | `37f4f50` |
 | 6 | 2026-11-30 | planner / goals | Car parks forever short of a goal clicked inside or against a wall | `4b8db6e` |
 | 5 | 2026-11-30 | planner / scorer | Car freezes when it starts inside the collision safety margin | `d8ca768` |
@@ -15,6 +16,28 @@ Add an entry for every fix. Template at the bottom.
 | 3 | 2026-11-30 | viz | `run_manual.py` crashes: Rerun viewer not found | `86cbe83` |
 | 2 | 2026-11-30 | env / camera | Overflow warning from shading columns where the ray hits nothing | `fd192f5` |
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
+
+---
+
+## 8. Open-loop reference model used the wrong top speed
+
+**Seen:** First Phase 3 open-loop report: the learned MLP (6.4 cm error at 2 s) looked *better*
+than the ground-truth bicycle model (7.7 cm). A learned approximation shouldn't beat the true
+physics that generated the data.
+
+**Cause:** `collect_data.py` randomizes each episode's top speed (0.8-1.3 m/s) so the model sees
+a range of speeds, but the reference was a single `BicycleDynamics()` with the default 1.0 m/s
+for every episode. The reference was simulating the wrong car on most episodes.
+
+**Fix:** `open_loop_errors()` accepts a function episode -> model; `train_dynamics.py` and
+`data_scaling.py` build the reference from each episode's own `meta.json` car parameters
+(noise removed, since noise can't be predicted).
+
+**Verified:** Reference error dropped to 0.9 / 1.4 / 2.5 cm at 0.5 / 1 / 2 s, below the MLP's
+1.4 / 2.9 / 6.4 cm, as it should be.
+
+**Lesson:** When a baseline "loses" to an approximation of itself, check that the baseline is
+configured like the data. Same trap later for Cosmos vs. the raycaster camera settings.
 
 ---
 

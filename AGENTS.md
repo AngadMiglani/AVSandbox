@@ -25,11 +25,14 @@ and works for any model.
 ## Commands
 
 ```bash
-uv venv --python 3.13 .venv && uv pip install -e ".[manual,dev]"   # setup
+uv venv --python 3.13 .venv && uv pip install -e ".[manual,dev,learn]"   # setup
 .venv/bin/python -m pytest -q                                        # all tests (~7 s)
 .venv/bin/python scripts/evaluate.py                                 # 50-run eval table (~50 s)
 .venv/bin/python scripts/run_manual.py --room living_room            # keyboard driving + Rerun
 .venv/bin/python scripts/run_mpc.py --room dead_end --click          # autonomous MPC + Rerun, click goals
+.venv/bin/python scripts/run_mpc.py --room dead_end --model mlp      # plan with the learned model
+.venv/bin/python scripts/collect_data.py --episodes 400 --out episodes/train
+.venv/bin/python scripts/train_dynamics.py --data episodes/train --val-data episodes/val
 ```
 
 Use `.venv/bin/python` (the venv may not be activated). Room names: `corridor`, `corner`,
@@ -41,11 +44,15 @@ Use `.venv/bin/python` (the venv may not be activated). Room names: `corridor`, 
 configs/rooms/*.yaml     room layouts: walls, named/colored objects, start, goal
 sandbox/env/             car.py (bicycle model), room.py (geometry, SDF, collision, random rooms,
                          task sampling), camera.py (raycaster), rc_env.py (gymnasium env)
-sandbox/dynamics/        base.py (THE interface), bicycle.py (ground truth)
+sandbox/dynamics/        base.py (THE interface), bicycle.py (ground truth), learned_state.py (MLP),
+                         train_mlp.py (training + open-loop eval)
+sandbox/data/            logger.py (episode schema), dataset.py (applied commands, training windows)
+models/                  trained model weights (small npz, committed)
 sandbox/goals/           schema.py (Goal), geometry.py (goal distance)
 sandbox/planner/         sampler, scorer, costmap (geodesic cost-to-go + snap_goal), mpc, safety, runner
 sandbox/viz/             rerun_viz.py (all Rerun drawing lives here), topdown.py (PIL raster)
-scripts/                 run_manual.py, run_mpc.py, evaluate.py
+scripts/                 run_manual.py, run_mpc.py, evaluate.py, collect_data.py, train_dynamics.py,
+                         data_scaling.py
 tests/                   pytest; one file per area + regression tests for logged bugs
 docs/SPEC.md             the build spec (phases, interfaces, data schema, eval metrics)
 docs/BUGS.md             every bug fixed: symptom, cause, fix, verification, regression test
@@ -60,6 +67,11 @@ docs/BUGS.md             every bug fixed: symptom, cause, fix, verification, reg
 - Collision: env uses the exact car rectangle; the planner uses a conservative 3-disc cover
   vs. `Room.sdf()`. Keep them consistent (a test checks the disc cover is conservative).
 - Goal cost is the geodesic (drivable) distance from `GoalField`, not straight-line.
+- `predict(obs, actions)` means "apply these commands starting now". The planner prepends
+  in-flight commands (actuation delay); `obs.action_history` holds commands already applied.
+  Learned models must only use inputs a real car has (no sim-only steering angle).
+- Logged commands are what was *sent*; `dataset.py` shifts them by `delay_steps` to get what
+  was *applied*. Compare models against per-episode car params (collection randomizes top speed).
 - Rerun views have y down; `rerun_viz.py` flips y. Don't log to Rerun from anywhere else.
 - Simple and readable over clever. CPU-only through Phase 4; no GPU tooling or Cosmos
   weights before Phase 5. If a library API is uncertain (Rerun, Cosmos), read its docs or
