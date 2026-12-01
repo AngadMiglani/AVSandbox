@@ -158,7 +158,8 @@ class NurecRenderer:
         end = camera_to_world if camera_to_world_end is None else camera_to_world_end
         req = self.ss.RGBRenderRequest(
             scene_id=scene, resolution_h=spec.resolution_h, resolution_w=spec.resolution_w, camera_intrinsics=spec,
-            frame_start_us=int(t_us), frame_end_us=int(t_us if t_end_us is None else t_end_us),
+            # NRE takes [start, end); an instant t is [t, t + 1)
+            frame_start_us=int(t_us), frame_end_us=int(t_us + 1 if t_end_us is None else t_end_us),
             sensor_pose=self.ss.PosePair(start_pose=matrix_to_pose(camera_to_world), end_pose=matrix_to_pose(end)),
             image_format=self.ss.ImageFormat.JPEG if jpeg else self.ss.ImageFormat.PNG, image_quality=95.0,
             insert_ego_mask=False)
