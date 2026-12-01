@@ -95,3 +95,16 @@ car's actual motion as AV actions, 60 predicted frames compared with the real on
   `--collision probe` (queued, zero-shot) and the same after fine-tuning.
 
 Next: fine-tune on 2,000 sandbox clips (`cosmos_ft/`) and repeat this test.
+
+## Fine-tuning runs (2026-12-01, one RTX PRO 6000)
+
+Full fine-tune of Cosmos3-Edge forward dynamics (AV domain) on 2,000 sandbox clips, 20-action chunks
+(21 frames, 832x480), batch 1, `scripts/slurm/cosmos_ft.sbatch`:
+
+- **Speed / memory:** 0.61 s per step, peak 31 GiB GPU memory; 24 GB per checkpoint (with optimizer).
+- **10,000 steps** (~1 pass over the 2,000 clips x 5 windows), 1 h 46 min. Training loss (noisy per step,
+  so averaged per 1,000 steps): 0.75, 0.74, 0.58, 0.60, 0.65, 0.61, 0.43, 0.47, 0.42, 0.48. It falls
+  ~40%, mostly in the second half as the learning rate decays.
+- Checkpoints: `outputs/cosmos/ft_runs/iters_10000/.../checkpoints/iter_0000{02500,05000,07500,10000}`.
+- Not yet measured: prediction quality. Needs the checkpoint converted for inference
+  (`cosmos_framework/scripts/convert_model_to_diffusers.py`) and the zero-shot test re-run on the same clips.

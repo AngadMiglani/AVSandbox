@@ -38,7 +38,7 @@ neighbor in COMPUTE.md); uv's temporary build folder can't always be deleted the
 COMPUTE.md.
 
 **Verified:** (b) the install succeeded and `sandbox.nurec.client` compiles its protos on the
-cluster. (a) see the re-queued pull job.
+cluster. (a) the re-queued pull (job 13987834) built the 14 GB image in 23 min.
 
 **Regression test:** `tests/test_slurm.py::test_apptainer_build_does_not_use_the_tmpfs_tmp`.
 
@@ -60,7 +60,7 @@ pilot). The job overrode `trainer.max_iter` but not the schedule, so at step 100
 **Fix:** `cosmos_ft.sbatch` passes `scheduler.cycle_lengths=[$ITERS]` with `trainer.max_iter=$ITERS`,
 so warm-up + linear decay always spans the whole run. Re-queued the 10k run.
 
-**Verified:** the re-queued run passes step 1000 (see its log).
+**Verified:** the re-queued run (job 13987641) went past step 1000 and finished all 10,000 steps.
 
 **Regression test:** `tests/test_slurm.py::test_finetune_job_stretches_the_lr_schedule_to_the_run_length`.
 
@@ -104,7 +104,7 @@ as a subprocess (`cosmos_framework/utils/checkpoint_db.py`). Our job installs th
 **Fix:** both fine-tune jobs `export PATH="$HOME/.local/uv-0.11.29:$PATH"`. Cancelled the stuck
 smoke/pilot jobs and queued setup -> smoke -> pilot again.
 
-**Verified:** the re-queued setup gets past the conversion (see the job log).
+**Verified:** the re-queued setup (job 13987333) converted the checkpoint (6.4 GB) and finished.
 
 **Regression test:** `tests/test_slurm.py` checks both fine-tune job scripts put the pinned uv on PATH.
 
