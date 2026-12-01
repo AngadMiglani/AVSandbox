@@ -87,7 +87,11 @@ car's actual motion as AV actions, 60 predicted frames compared with the real on
   - Appearance drifts once new parts of the room come into view: wrong colors and objects, a person,
     and in the corridor clip a real outdoor road by 3 s (the AV data prior).
 - **World scale 1 vs 10:** no real difference (EXPERIMENTS #5).
-- **Video MPC with Cosmos** (corridor, 12 candidates, 2 s horizon, map collisions): ~35 s of
-  thinking per plan (12 x ~2.9 s per 20-frame chunk).
+- **Video MPC with Cosmos** (`run_cosmos_mpc.py --backend diffusers --room corridor --collision map`,
+  12 candidates, 2 s horizon, replan every 0.5 s): **reached the goal** in 14.8 s of driving, no
+  collisions, 0 safety stops, 30 plans, ~35 s of thinking per plan (12 x ~2.9 s per 20-frame chunk),
+  18 min wall time. Caveat: with `--collision map` the scorer reads the commanded path and the map,
+  so Cosmos's video doesn't change the decision yet. The run that tests the video is
+  `--collision probe` (queued, zero-shot) and the same after fine-tuning.
 
 Next: fine-tune on 2,000 sandbox clips (`cosmos_ft/`) and repeat this test.
