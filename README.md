@@ -9,6 +9,7 @@ or a real car can be swapped in without touching the planner, scorer, or visuali
 Docs: [docs/SPEC.md](docs/SPEC.md) (build spec), [docs/BUGS.md](docs/BUGS.md) (every bug fixed and why),
 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) (ideas tried and their results),
 [docs/COMPUTE.md](docs/COMPUTE.md) (running on Duke compute clusters),
+[docs/COSMOS.md](docs/COSMOS.md) (Cosmos 3 facts + Phase 5 status),
 [AGENTS.md](AGENTS.md) (guide for coding agents; `CLAUDE.md` imports it).
 
 ## Status
@@ -19,7 +20,7 @@ Docs: [docs/SPEC.md](docs/SPEC.md) (build spec), [docs/BUGS.md](docs/BUGS.md) (e
 | 2 | MPC with ground-truth dynamics | done (50-run eval: 100% MPPI, 100% random shooting) |
 | 3 | Learned dynamics (MLP) | done (learned-model MPC 100% vs. 100% ground truth; data-scaling plot) |
 | 4 | PPO baseline | done (comparison table below; best PPO 82% vs. MPC 100%) |
-| 5 | Cosmos 3 world model (GPU) | not started |
+| 5 | Cosmos 3 world model (GPU) | in progress: laptop parts done (Cosmos wrapper, probe, video MPC, dream view); cluster runs queued ([docs/COSMOS.md](docs/COSMOS.md)) |
 | 6 | Natural-language goals | not started |
 
 ## Setup

@@ -94,10 +94,11 @@ def main():
     t0 = time.perf_counter()
     r = run_episode(env, agent, seed=args.seed, viz=viz, on_step=on_step)
     result = dict(success=r.success, reached=r.reached, collided=r.collided, sim_seconds=r.time_s,
+                  emergency_stops=r.n_emergency_stops,
                   wall_seconds=time.perf_counter() - t0, n_plans=len(plans), plans=plans, args=vars(args))
     (out / "result.json").write_text(json.dumps(result, indent=1, default=float))
     print(f"\n{'reached the goal' if r.success else 'collided' if r.collided else 'did not reach the goal'} "
-          f"in {r.time_s:.1f} s sim time, {len(plans)} plans, {result['wall_seconds']:.0f} s wall time -> {out}")
+          f"in {r.time_s:.1f} s sim time, {len(plans)} plans, {r.n_emergency_stops} safety stops, {result['wall_seconds']:.0f} s wall time -> {out}")
 
 
 if __name__ == "__main__":

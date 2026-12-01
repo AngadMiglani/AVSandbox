@@ -6,11 +6,42 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 6 | 2026-12-01 | Collisions from a camera-frame probe instead of the map (video MPC) | `run_cosmos_mpc.py --collision probe` | measured (sim stand-in): 2/3 rooms, doorway stuck; 0 crashes |
 | 5 | 2026-12-01 | Cosmos AV actions: scale translations x10 (1/10-scale car looks like a full-size car) | `cosmos_zero_shot.py --world-scale` | pending (cluster zero-shot) |
 | 4 | 2026-11-30 | PPO gets the map's which-way hint (geodesic gradient) | `train_ppo.py --nav-hint` | measured: 82% (best PPO) |
 | 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | measured: 52% -> 76%, timeouts 28% -> 4% |
 | 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | measured: 52% -> 64%, doorway 9 -> 20 of 31 |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
+
+---
+
+## 6. Collisions from a camera-frame probe instead of the map
+
+**Proposed by:** the spec (Phase 5 step 3): a video model predicts pictures, so the scorer needs a
+frame-to-state probe. Chose "front-of-car clearance" as the probe's target (no map needed for safety).
+
+**Change:** `sandbox/probe.py` (CNN: one 160x96 frame -> 9 ray distances + front clearance), model in
+`models/probe.pt`; `ScoreWeights.collision_source = "probe"` takes hits/proximity from the probe on each
+imagined frame (default stays `"map"`). Goal progress still uses the map.
+
+**Probe accuracy** (3k held-out frames, new rooms/poses; `models/probe_history.json`): ray MAE 5.5 cm,
+front-clearance MAE 8.3 cm, flags 78% of poses within 2 cm of a solid, 1% false alarms when > 15 cm clear.
+Command: `python -m sandbox.probe --frames 30000 --epochs 15` (20 min on an M4).
+
+**Planning result** with the sim-render stand-in as the video model (12 candidates, 2 s horizon, replan every
+0.5 s, one run per room, seed 0, `python scripts/run_cosmos_mpc.py --backend sim --room R --collision C`):
+
+| room | probe | map |
+|---|---|---|
+| living_room | reached, 14.1 s | reached, 13.2 s |
+| doorway | not reached in 40 s (hovered beside the divider, no crash) | reached, 15.7 s |
+| dead_end | reached, 16.6 s | reached, 20.4 s |
+
+The safety filter (bicycle + map) made 0 emergency stops in every run, so the probe alone avoided crashes.
+
+**Takeaway:** probe-only collision checking works in open rooms; at the doorway it is too cautious (door
+edges in view read as 14-30 cm clearance, so plans through the gap look risky). Next: more probe data near
+gaps, or `collision_source="both"`. One seed per room, so treat as a first look.
 
 ---
 
