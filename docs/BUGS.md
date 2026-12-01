@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 10 | 2026-12-01 | cluster / fine-tuning | Fine-tune smoke test segfaulted in NCCL before step 1 | (this commit) |
 | 9 | 2026-12-01 | cluster / fine-tuning | Fine-tune setup died: framework couldn't find `uv` | `894ee55` |
 | 8 | 2026-11-30 | eval / learning | Open-loop reference model used the wrong top speed | `841f06a` |
 | 7 | 2026-11-30 | planner / cost-to-go | Car parks on the wrong side of a thin wall from the goal | `37f4f50` |
@@ -17,6 +18,28 @@ Add an entry for every fix. Template at the bottom.
 | 3 | 2026-11-30 | viz | `run_manual.py` crashes: Rerun viewer not found | `86cbe83` |
 | 2 | 2026-11-30 | env / camera | Overflow warning from shading columns where the ray hits nothing | `fd192f5` |
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
+
+---
+
+## 10. Fine-tune smoke test segfaulted in NCCL before step 1
+
+**Seen:** the 10-step smoke test (job 13987334, RTX PRO 6000 on compsci-cluster-fitz-49) died with
+`Signal 11 (SIGSEGV)` right after the config was saved, before any training step. The stack is in
+`ncclNetPluginInit` <- `ncclCommInitRankConfig` <- `ProcessGroupNCCL::barrier`.
+
+**Cause:** even a one-GPU torchrun creates an NCCL communicator, and NCCL's network plugin
+initialization crashes on these nodes (the plugin/InfiniBand probe, not our code or the model).
+
+**Fix:** `cosmos_ft.sbatch` sets `NCCL_NET_PLUGIN=none NCCL_IB_DISABLE=1`. One GPU needs no network
+transport. Re-queued smoke -> pilot.
+
+**Verified:** a 1-GPU torchrun barrier + all_reduce on an RTX PRO 6000 node (`srun`, the framework's
+venv): with the defaults it never printed OK; with only `NCCL_NET_PLUGIN=none` it also didn't; with
+both variables it printed `OK none 1.0`.
+
+**Regression test:** `tests/test_slurm.py::test_finetune_job_disables_the_nccl_net_plugin`.
+
+**Lesson:** on a new cluster, run a 1-minute NCCL barrier test before a long distributed job.
 
 ---
 
