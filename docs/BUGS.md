@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 9 | 2026-12-01 | cluster / fine-tuning | Fine-tune setup died: framework couldn't find `uv` | (this commit) |
 | 8 | 2026-11-30 | eval / learning | Open-loop reference model used the wrong top speed | `841f06a` |
 | 7 | 2026-11-30 | planner / cost-to-go | Car parks on the wrong side of a thin wall from the goal | `37f4f50` |
 | 6 | 2026-11-30 | planner / goals | Car parks forever short of a goal clicked inside or against a wall | `4b8db6e` |
@@ -16,6 +17,29 @@ Add an entry for every fix. Template at the bottom.
 | 3 | 2026-11-30 | viz | `run_manual.py` crashes: Rerun viewer not found | `86cbe83` |
 | 2 | 2026-11-30 | env / camera | Overflow warning from shading columns where the ray hits nothing | `fd192f5` |
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
+
+---
+
+## 9. Fine-tune setup died: framework couldn't find `uv`
+
+**Seen:** `cosmos_ft_setup.sbatch` (job 13987299) installed cosmos-framework fine, then failed at
+the Edge -> DCP conversion with `FileNotFoundError: [Errno 2] No such file or directory: 'uv'`.
+The smoke and pilot jobs depended on it (`afterok`), so they could never start.
+
+**Cause:** cosmos-framework downloads checkpoints by running `uv run --project ... hf download`
+as a subprocess (`cosmos_framework/utils/checkpoint_db.py`). Our job installs the pinned uv to
+`~/.local/uv-0.11.29` but called it by full path, so `uv` wasn't on the job's PATH.
+
+**Fix:** both fine-tune jobs `export PATH="$HOME/.local/uv-0.11.29:$PATH"`. Cancelled the stuck
+smoke/pilot jobs and queued setup -> smoke -> pilot again.
+
+**Verified:** the re-queued setup gets past the conversion (see the job log).
+
+**Regression test:** `tests/test_slurm.py` checks both fine-tune job scripts put the pinned uv on PATH.
+
+**Lesson:** a job that installs a tool for a framework should also make it findable the way the
+framework calls it. Also: an `afterok` chain stalls silently when an early job fails; check `squeue`
+for `DependencyNeverSatisfied`.
 
 ---
 

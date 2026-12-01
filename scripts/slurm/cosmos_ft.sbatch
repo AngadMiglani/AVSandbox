@@ -15,6 +15,7 @@ REPO="${SLURM_SUBMIT_DIR}"
 FW="${COSMOS_FW:-$HOME/cosmos-framework}"
 ITERS="${ITERS:-10}"
 export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
+export PATH="$HOME/.local/uv-0.11.29:$PATH"   # the framework runs `uv run ... hf download` (tokenizers etc.)
 export DATASET_PATH="$REPO/outputs/cosmos/ft_data"
 export BASE_CHECKPOINT_PATH="$FW/examples/checkpoints/Cosmos3-Edge"
 export WAN_VAE_PATH="$FW/examples/checkpoints/wan22_vae/Wan2.2_VAE.pth"

@@ -22,6 +22,7 @@ df -h "$HOME" | tail -1
 [ -d "$FW/.git" ] || git clone https://github.com/NVIDIA/cosmos-framework.git "$FW"
 git -C "$FW" fetch -q origin && git -C "$FW" checkout -q "$COMMIT"
 UVDIR="$HOME/.local/uv-0.11.29"
+export PATH="$UVDIR:$PATH"   # the framework itself runs `uv run ... hf download` for checkpoints
 [ -x "$UVDIR/uv" ] || curl -LsSf https://astral.sh/uv/0.11.29/install.sh | env UV_INSTALL_DIR="$UVDIR" UV_NO_MODIFY_PATH=1 sh
 cd "$FW"
 GIT_LFS_SKIP_SMUDGE=1 "$UVDIR/uv" sync --all-extras --group=cu130-train
