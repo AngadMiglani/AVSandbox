@@ -34,7 +34,7 @@ zero-shot Cosmos invents scenery (#5). Real camera views are where Cosmos should
 - Later: a non-bicycle vehicle model and a 3D Rerun view of the scene + car.
 - Kept as a new option/backend; the sandbox rooms stay the default.
 
-**Run:** pending (renderer research in progress; needs the user's Hugging Face license acceptance).
+**Run:** pending; plan and sourced facts in docs/NUREC.md. Needs the user's Hugging Face license acceptance.
 
 **Result:** pending.
 
