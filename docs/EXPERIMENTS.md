@@ -15,6 +15,31 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 ---
 
+## 7. Cosmos drives the RC car in a real reconstructed scene (NuRec), choosing actions
+
+**Proposed by:** the user (2026-12-01): "right now it's just in a made-up world, I want to test it with
+high-resolution cameras ... predict the next action ... using Cosmos data ... let's do NuRec, and RC
+car still ... I want to make Cosmos drive in a real scene." Also: eventually see a non-bicycle
+vehicle model in a 3D visualization.
+
+**Problem it targets:** the sandbox rooms are flat-shaded and nothing like Cosmos's training data, so
+zero-shot Cosmos invents scenery (#5). Real camera views are where Cosmos should be strong.
+
+**Change (planned):**
+- Scenes: NVIDIA's `nvidia/PhysicalAI-Autonomous-Vehicles-NuRec`, real drives rebuilt as 3D scenes
+  that can be rendered from new camera poses, so the car can leave the recorded path (closed loop).
+- Cosmos in *policy* mode (camera frame -> next actions) instead of forward dynamics only; the
+  sandbox's safety filter and/or the forward-dynamics world model still check its choices.
+- The RC car stays: its dynamics drive a full-size scene through world scale x10 (same trick as #5).
+- Later: a non-bicycle vehicle model and a 3D Rerun view of the scene + car.
+- Kept as a new option/backend; the sandbox rooms stay the default.
+
+**Run:** pending (renderer research in progress; needs the user's Hugging Face license acceptance).
+
+**Result:** pending.
+
+---
+
 ## 6. Collisions from a camera-frame probe instead of the map
 
 **Proposed by:** the spec (Phase 5 step 3): a video model predicts pictures, so the scorer needs a
