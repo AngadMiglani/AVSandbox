@@ -29,4 +29,4 @@ PYTHONPATH=. .venv/bin/python -m cosmos_framework.scripts.train \
   --sft-toml examples/toml/sft_config/action_fd_av_edge.toml --dryrun
 PYTHONPATH=. .venv/bin/torchrun --nproc_per_node=1 --master_port=50112 -m cosmos_framework.scripts.train \
   --sft-toml examples/toml/sft_config/action_fd_av_edge.toml -- \
-  trainer.max_iter="$ITERS" checkpoint.save_iter="${SAVE:-$(( ITERS < 250 ? ITERS : 250 ))}"   # 24 GB per checkpoint
+  trainer.max_iter="$ITERS" "scheduler.cycle_lengths=[$ITERS]" checkpoint.save_iter="${SAVE:-$(( ITERS < 250 ? ITERS : 250 ))}"   # 24 GB per checkpoint

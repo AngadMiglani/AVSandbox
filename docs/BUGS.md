@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 11 | 2026-12-01 | cluster / fine-tuning | 10k-step fine-tune crashed at step 1000 (LR schedule ran out) | (this commit) |
 | 10 | 2026-12-01 | cluster / fine-tuning | Fine-tune smoke test segfaulted in NCCL before step 1 | `f9da10d` |
 | 9 | 2026-12-01 | cluster / fine-tuning | Fine-tune setup died: framework couldn't find `uv` | `894ee55` |
 | 8 | 2026-11-30 | eval / learning | Open-loop reference model used the wrong top speed | `841f06a` |
@@ -18,6 +19,28 @@ Add an entry for every fix. Template at the bottom.
 | 3 | 2026-11-30 | viz | `run_manual.py` crashes: Rerun viewer not found | `86cbe83` |
 | 2 | 2026-11-30 | env / camera | Overflow warning from shading columns where the ray hits nothing | `fd192f5` |
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
+
+---
+
+## 11. 10k-step fine-tune crashed at step 1000 (LR schedule ran out)
+
+**Seen:** `ITERS=10000` fine-tune (job 13987564) trained normally (0.61 s/step, loss ~0.3) and then
+died right after step 1000 with `omegaconf.errors.KeyValidationError: ListConfig indices must be
+integers or slices, not NoneType`, raised from `lr_scheduler.py: schedule` <- `optimizer.step`.
+
+**Cause:** `cosmos_ft/action_fd_av_edge.py` sets `scheduler.cycle_lengths=[1000]` (copied from the
+pilot). The job overrode `trainer.max_iter` but not the schedule, so at step 1001 the scheduler's
+`find_in_interval` finds no cycle and returns None. The 1000-step pilot never reached that point.
+
+**Fix:** `cosmos_ft.sbatch` passes `scheduler.cycle_lengths=[$ITERS]` with `trainer.max_iter=$ITERS`,
+so warm-up + linear decay always spans the whole run. Re-queued the 10k run.
+
+**Verified:** the re-queued run passes step 1000 (see its log).
+
+**Regression test:** `tests/test_slurm.py::test_finetune_job_stretches_the_lr_schedule_to_the_run_length`.
+
+**Lesson:** when a run-length knob is overridden, check every config value derived from it
+(LR cycle, warm-up, checkpoint spacing).
 
 ---
 

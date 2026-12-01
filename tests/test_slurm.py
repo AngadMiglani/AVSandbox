@@ -1,4 +1,4 @@
-"""Checks on the cluster job scripts (BUGS.md #9, #10): things that only fail hours in, on the cluster."""
+"""Checks on the cluster job scripts (BUGS.md #9, #10, #11): things that only fail hours in, on the cluster."""
 
 from pathlib import Path
 
@@ -18,3 +18,9 @@ def test_finetune_job_disables_the_nccl_net_plugin():
     # the plugin segfaults in ncclNetPluginInit on the CS cluster GPU nodes, before training starts
     text = (SLURM / "cosmos_ft.sbatch").read_text()
     assert "NCCL_NET_PLUGIN=none" in text and "NCCL_IB_DISABLE=1" in text
+
+
+def test_finetune_job_stretches_the_lr_schedule_to_the_run_length():
+    # the experiment's LR cycle is 1000 steps; past it the scheduler indexes cycle None and crashes
+    text = (SLURM / "cosmos_ft.sbatch").read_text()
+    assert '"scheduler.cycle_lengths=[$ITERS]"' in text and 'trainer.max_iter="$ITERS"' in text
