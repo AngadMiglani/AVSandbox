@@ -15,6 +15,24 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 ---
 
+## 8. Train the virtual RC car to drive a real NuRec street (imitation + recovery views)
+
+**Proposed by:** the user (2026-12-01): "can we train a virtual RC car"; chose imitation with recovery
+views over PPO and zero-shot Cosmos, and to build it themselves with guidance.
+
+**Problem it targets:** a policy trained only on the recorded drive never sees itself off the path, so
+small steering errors compound (covariate shift). NuRec can render the camera off the path, so recovery
+examples are free (NVIDIA PilotNet's side-camera trick, but with any offset).
+
+**Change (in progress, `sandbox/nurec/imitation.py`):** teacher = pure-pursuit steering toward the
+recorded path; dataset = NuRec renders at sampled lateral/heading offsets labeled by the teacher;
+student = small CNN camera -> steering; closed loop = RC-car bicycle model at x10 driving the scene.
+Ablation: the student trained on on-path views only.
+
+**Run:** pending. **Result:** pending (metrics: mean/max lateral error, distance before > 2 m off path).
+
+---
+
 ## 7. Cosmos drives the RC car in a real reconstructed scene (NuRec), choosing actions
 
 **Proposed by:** the user (2026-12-01): "right now it's just in a made-up world, I want to test it with
