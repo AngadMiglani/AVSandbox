@@ -1,0 +1,41 @@
+# Cosmos3-Edge AV forward-dynamics fine-tune on sandbox clips, ONE GPU (see cosmos_ft/README.md).
+# Env: DATASET_PATH (prepared clips), BASE_CHECKPOINT_PATH (Edge DCP), WAN_VAE_PATH, IMAGINAIRE_OUTPUT_ROOT
+
+[job]
+task       = "vfm"
+experiment = "action_fd_av_edge"
+project    = "cosmos3_action_fd"
+group      = "action_sft"
+name       = "action_fd_av_edge"
+wandb_mode = "disabled"
+
+[model]
+precision = "bfloat16"
+
+[model.ema]
+enabled = false
+
+[model.compile]
+enabled = false
+
+[model.parallelism]
+data_parallel_shard_degree     = 1
+data_parallel_replicate_degree = 1
+context_parallel_shard_degree  = 1
+
+[model.activation_checkpointing]
+mode = "full"
+
+[model.tokenizer]
+vae_path = "${oc.env:WAN_VAE_PATH}"
+
+[scheduler]
+cycle_lengths = [1000]
+
+[trainer]
+max_iter     = 1000
+logging_iter = 10
+
+[checkpoint]
+load_path = "${oc.env:BASE_CHECKPOINT_PATH}"
+save_iter = 250
