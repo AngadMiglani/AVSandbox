@@ -5,6 +5,7 @@ Shared by run_mpc.py, evaluate.py and (Phase 3) collect_data.py.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -59,7 +60,7 @@ class Agent:
         return action, plan, sinfo
 
 
-def run_episode(env: RCCarEnv, agent: Agent, reset_options: dict | None = None, seed: int | None = None,
+def run_episode(env: RCCarEnv, agent, reset_options: dict | None = None, seed: int | None = None,
                 viz=None, max_steps: int | None = None, on_step=None) -> EpisodeResult:
     env.reset(seed=seed, options=reset_options)
     if reset_options and "room" in reset_options:
@@ -73,14 +74,16 @@ def run_episode(env: RCCarEnv, agent: Agent, reset_options: dict | None = None, 
     info = {"collided": False, "reached": False, "goal_dist": env.goal_dist()}
     collided = False
     for _ in range(max_steps):
-        action, plan, sinfo = agent.act(env, env.goal)
-        plan_times.append(plan.plan_time)
+        t0 = time.perf_counter()
+        action, plan, sinfo = agent.act(env, env.goal)  # plan is None for policies (e.g. PPO)
+        plan_times.append(time.perf_counter() - t0)
         n_estop += sinfo["emergency_stop"]
         _, _, term, trunc, info = env.step(action)
         collided |= info["collided"]
         if viz is not None:
             viz.log_step(env, action, info)
-            viz.log_plan(plan, env.car_params, sinfo)
+            if plan is not None:
+                viz.log_plan(plan, env.car_params, sinfo)
         if on_step is not None:
             on_step(env, action, plan, sinfo, info)
         if term or trunc:

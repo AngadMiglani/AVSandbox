@@ -77,3 +77,10 @@ def test_random_rooms_valid(seed):
     r = random_room(np.random.default_rng(seed))
     assert not r.collides(CarState(*r.start), CAR)
     assert r.sdf(np.asarray(r.goal.target)) > CAR.width / 2
+
+
+def test_raycast_distances():
+    r = empty_room([Box("b", (3, 2), (0.4, 0.4)), Circle("c", (1, 3.5), 0.2)])
+    d = r.raycast((1.0, 2.0), [0.0, np.pi, np.pi / 2, -np.pi / 2], max_range=10.0)
+    np.testing.assert_allclose(d, [1.8, 1.0, 1.3, 2.0], atol=1e-9)  # box face, west wall, circle, south wall
+    assert r.raycast((1.0, 2.0), [0.0], max_range=1.0)[0] == 1.0  # clipped at max range

@@ -164,6 +164,32 @@ class Room:
                 hits.append(solid.name)
         return hits
 
+    def raycast(self, origin, angles, max_range: float = 3.0) -> np.ndarray:
+        """Distance (R,) from `origin` along each world-frame angle to the first solid (a cheap lidar)."""
+        o = np.asarray(origin, dtype=float)
+        a = np.asarray(angles, dtype=float)
+        d = np.stack([np.cos(a), np.sin(a)], axis=1)  # (R, 2)
+        best = np.full(len(a), max_range)
+        if len(self.box_list):
+            p = np.array([b.corners() for b in self.box_list]).reshape(-1, 2)  # all edges' start points
+            e = np.array([np.roll(b.corners(), -1, axis=0) - b.corners() for b in self.box_list]).reshape(-1, 2)
+            po = p - o  # (S, 2)
+            denom = d[:, None, 0] * e[None, :, 1] - d[:, None, 1] * e[None, :, 0]  # (R, S)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                t = (po[None, :, 0] * e[None, :, 1] - po[None, :, 1] * e[None, :, 0]) / denom
+                u = (po[None, :, 0] * d[:, None, 1] - po[None, :, 1] * d[:, None, 0]) / denom
+            ok = (np.abs(denom) > 1e-12) & (t > 0) & (u >= 0) & (u <= 1)
+            best = np.minimum(best, np.where(ok, t, np.inf).min(axis=1))
+        if len(self.circle_list):
+            oc = o - self._circ_c  # (C, 2)
+            b = d @ oc.T  # (R, C)
+            c = np.sum(oc**2, axis=1) - self._circ_r**2
+            disc = b**2 - c
+            tc = np.where(disc >= 0, -b - np.sqrt(np.maximum(disc, 0)), np.inf)
+            tc = np.where(tc > 0, tc, np.where(c <= 0, 0.0, np.inf))  # inside a circle -> 0
+            best = np.minimum(best, tc.min(axis=1))
+        return best
+
     def collides(self, state, car: CarParams) -> bool:
         return len(self.collisions(state, car)) > 0
 

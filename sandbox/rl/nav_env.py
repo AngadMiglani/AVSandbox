@@ -1,0 +1,154 @@
+"""Goal-reaching env for RL baselines (Phase 4), plus a PPO agent usable by the eval runner.
+
+Observation (all in the car's own frame, normalized):
+  16 range rays (cheap lidar, 3 m)       what's around the car; a real car could carry this
+  goal direction + distance               the spec's "goal-relative vector"
+  speed, previous command
+  [nav_hint] direction of steepest descent of the geodesic cost-to-go + its value
+              (the map knowledge the MPC scorer has; off = local sensing only)
+
+Reward: progress along the geodesic distance to the goal, small time cost, -5 and episode end
+on collision, +5 for stopping at the goal (the env's success definition), a speed penalty very
+near the goal so the policy learns to stop.
+
+Training tasks are sampled like the eval set (config rooms + random rooms, random start/goal)
+but from different seeds.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import gymnasium as gym
+import numpy as np
+from gymnasium import spaces
+
+from sandbox.env.car import IH, CarParams
+from sandbox.env.rc_env import RCCarEnv
+from sandbox.env.room import list_rooms, load_room, random_room, sample_start_goal
+from sandbox.goals.geometry import body_centers
+from sandbox.goals.schema import Goal
+from sandbox.planner.costmap import GoalField
+
+
+@dataclass
+class NavObsConfig:
+    n_rays: int = 16
+    ray_range: float = 3.0
+    nav_hint: bool = False
+
+    @property
+    def dim(self) -> int:
+        return self.n_rays + 3 + 1 + 2 + (3 if self.nav_hint else 0)
+
+
+def nav_observation(env: RCCarEnv, field: GoalField, prev_action: np.ndarray, cfg: NavObsConfig) -> np.ndarray:
+    s = env.car.state.to_array()
+    c = body_centers(s, env.car_params)
+    h = s[IH]
+    angles = h + np.linspace(-np.pi, np.pi, cfg.n_rays, endpoint=False)
+    rays = env.room.raycast(c, angles, cfg.ray_range) / cfg.ray_range
+
+    def to_car(v):
+        return np.array([v[0] * np.cos(h) + v[1] * np.sin(h), -v[0] * np.sin(h) + v[1] * np.cos(h)])
+
+    g = to_car(env.goal_point() - c)
+    dist = float(np.linalg.norm(g))
+    goal = [*(g / max(dist, 1e-6)), min(dist, 5.0) / 5.0]
+    parts = [rays, goal, [s[3] / env.car_params.max_speed], prev_action]
+    if cfg.nav_hint:
+        e = 0.05
+        grad = np.array([field(c + [e, 0]) - field(c - [e, 0]), field(c + [0, e]) - field(c - [0, e])]) / (2 * e)
+        n = np.linalg.norm(grad)
+        hint = to_car(-grad / n) if n > 1e-6 else np.zeros(2)
+        parts.append([*hint, min(float(field(c)), 10.0) / 10.0])
+    return np.concatenate([np.ravel(p) for p in parts]).astype(np.float32)
+
+
+def sample_task(rng: np.random.Generator, car: CarParams):
+    names = list_rooms() + ["random"]
+    name = names[rng.integers(len(names))]
+    room = random_room(rng, car) if name == "random" else load_room(name)
+    start, goal = sample_start_goal(room, rng, car)
+    return room, start, Goal(goal)
+
+
+class NavEnv(gym.Env):
+    metadata = {"render_modes": []}
+
+    def __init__(self, cfg: NavObsConfig | None = None, max_steps: int = 600, car: CarParams | None = None):
+        self.cfg = cfg or NavObsConfig()
+        self.car = car or CarParams(action_noise=0.05, state_noise_pos=0.002, state_noise_heading=0.004)
+        self.env = RCCarEnv("corridor", car_params=self.car, use_camera=False, max_steps=max_steps)
+        self.action_space = spaces.Box(-1.0, 1.0, (2,), np.float32)
+        self.observation_space = spaces.Box(-2.0, 2.0, (self.cfg.dim,), np.float32)
+        self.field = None
+        self.prev_action = np.zeros(2)
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        room, start, goal = sample_task(self.np_random, self.car)
+        self.env.reset(seed=int(self.np_random.integers(2**31)), options={"room": room, "start": start, "goal": goal})
+        self.field = GoalField(self.env.room, self.env.goal, self.car)
+        self.prev_action = np.zeros(2)
+        self.geo = self._geo()
+        return nav_observation(self.env, self.field, self.prev_action, self.cfg), {}
+
+    def _geo(self) -> float:
+        return float(self.field(body_centers(self.env.car.state.to_array(), self.car)))
+
+    def step(self, action):
+        a = np.clip(np.asarray(action, dtype=float), -1, 1)
+        _, _, term, trunc, info = self.env.step(a)
+        geo = self._geo()
+        r = 2.0 * (self.geo - geo) - 0.005
+        self.geo = geo
+        if info["goal_dist"] < 2 * self.env.goal.tolerance_m:
+            r -= 0.05 * abs(self.env.car.state.speed)
+        if info["collided"]:
+            r -= 5.0
+        if info["reached"]:
+            r += 5.0
+        self.prev_action = a
+        obs = nav_observation(self.env, self.field, self.prev_action, self.cfg)
+        return obs, float(r), bool(term), bool(trunc), info
+
+
+class PPOAgent:
+    """A trained SB3 policy behind the same act() interface as the MPC Agent (no planner, no safety filter)."""
+
+    def __init__(self, path: str | Path):
+        from stable_baselines3 import PPO
+
+        path = Path(path)
+        self.model = PPO.load(path, device="cpu")
+        # obs_config.json lives in the run folder; checkpoints are one level down in ckpts/
+        candidates = [path.with_suffix(".json"), path.parent / "obs_config.json", path.parent.parent / "obs_config.json"]
+        cfg_path = next((c for c in candidates if c.exists()), None)
+        if cfg_path is None:
+            raise FileNotFoundError(f"no obs_config.json next to {path} or in its parent folders")
+        self.cfg = NavObsConfig(**json.loads(cfg_path.read_text()))
+        self.prev_action = np.zeros(2)
+        self._field, self._key = None, None
+
+    def set_room(self, room):
+        self.reset()
+
+    def reset(self):
+        self.prev_action = np.zeros(2)
+        self._field, self._key = None, None
+
+    def act(self, env: RCCarEnv, goal: Goal):
+        key = (id(env.room), repr(goal.to_dict()))
+        if key != self._key:
+            self._field, self._key = GoalField(env.room, goal, env.car_params), key
+        obs = nav_observation(env, self._field, self.prev_action, self.cfg)
+        action, _ = self.model.predict(obs, deterministic=True)
+        self.prev_action = np.clip(np.asarray(action, dtype=float), -1, 1)
+        return self.prev_action.copy(), None, {"emergency_stop": False}
+
+
+def save_obs_config(cfg: NavObsConfig, path: Path):
+    path.write_text(json.dumps(asdict(cfg)))

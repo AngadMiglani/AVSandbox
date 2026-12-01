@@ -22,10 +22,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from evaluate import evaluate, make_tasks, summarize  # noqa: E402
 from train_dynamics import episode_bicycle  # noqa: E402
 
 from sandbox.data.dataset import load_episodes  # noqa: E402
+from sandbox.evaluation import evaluate, make_tasks, summarize  # noqa: E402
 from sandbox.dynamics.learned_state import LearnedStateDynamics  # noqa: E402
 from sandbox.dynamics.train_mlp import TrainConfig, open_loop_errors, train  # noqa: E402
 from sandbox.env.car import CarParams  # noqa: E402
