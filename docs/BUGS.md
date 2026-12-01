@@ -8,7 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
-| 8 | 2026-11-30 | eval / learning | Open-loop reference model used the wrong top speed | (Phase 3) |
+| 8 | 2026-11-30 | eval / learning | Open-loop reference model used the wrong top speed | `841f06a` |
 | 7 | 2026-11-30 | planner / cost-to-go | Car parks on the wrong side of a thin wall from the goal | `37f4f50` |
 | 6 | 2026-11-30 | planner / goals | Car parks forever short of a goal clicked inside or against a wall | `4b8db6e` |
 | 5 | 2026-11-30 | planner / scorer | Car freezes when it starts inside the collision safety margin | `d8ca768` |
