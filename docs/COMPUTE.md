@@ -15,11 +15,11 @@ So the cluster matters for Phase 5, and it's a nice speedup for Phase 4 sweeps.
 
 ## Your options, best fit first
 
-### 1. Duke CS department cluster (best fit, needs a faculty sponsor)
+### 1. Duke CS department cluster (best fit; CS students have access)
 
-- **Account:** students can't self-request. A primary or secondary CS faculty member requests it
-  for you through the Standard Account form (apps.cs.duke.edu/accounts/individual) and keeps
-  sponsoring it. Whether CS majors get one automatically is **not stated**.
+- **Account:** CS students get a CS account. The public pages only describe faculty-sponsored
+  accounts (Standard Account form, apps.cs.duke.edu/accounts/individual), which is the route for
+  non-CS students and guests.
   ([accounts](https://computing.cs.duke.edu/access/accounts), [CSL accounts](https://cs.duke.edu/csl/accounts))
 - **Login:** `ssh <netid>@login.cs.duke.edu` (NetID + password). Submit Slurm jobs from there.
 - **Partitions:** `compsci` (CPU; "if unsure, use compsci") and `compsci-gpu` (GPU only; don't
@@ -40,8 +40,8 @@ So the cluster matters for Phase 5, and it's a nice speedup for Phase 4 sweeps.
   **Unverified:** which partition holds the 96 GB nodes and their Slurm GPU names. Once logged in:
   `sinfo -p compsci-gpu -o "%N %G"`.
 - **Personal projects:** the pages say accounts are for "students, guests and research
-  associates" and neither allow nor forbid personal work. The clean way is to run it as research
-  with your sponsor (see the email below).
+  associates" and neither allow nor forbid personal work. Be a good citizen on shared GPUs: short
+  jobs, release GPUs when done, don't park interactive sessions on them.
 
 ### 2. Duke Compute Cluster (DCC), university-wide (needs a lab / PI)
 
@@ -72,16 +72,14 @@ research and education. **Unverified**; see https://ncshare.org.
 
 ## Recommended path
 
-1. **Today:** launch an UndergradGPU container at cmgr.oit.duke.edu, check what GPU you get
-   (`nvidia-smi`), and run this repo's tests there.
-2. **This week:** email a CS professor whose work is near this project (robotics, RL, world
-   models, vision) to sponsor a CS account, ideally as independent study / research. That gives
-   you the CS cluster (96 GB GPUs) and a legitimate home for the project. If they also have a DCC
-   group, ask about H200 access for Phase 5.
-3. **Before Phase 5:** move the repo to a private GitHub repo (or `git bundle`), set it up on the
-   cluster as below, and run the GPU check job.
+1. **Now:** `ssh <netid>@login.cs.duke.edu`, run `sinfo -p compsci-gpu -o "%N %G"` to see which
+   nodes have the 96 GB RTX PRO 6000s, and note the Slurm GPU type name.
+2. **Before Phase 5:** move the repo to a private GitHub repo (or `git bundle` / `rsync`), set it
+   up on the cluster as below, and run the GPU check job.
+3. **Optional:** if you later want H200s on the DCC or a research home for the project, email a
+   professor whose work is close (robotics, RL, world models, vision); draft below.
 
-### Draft email to a potential sponsor
+### Draft email to a potential advisor (optional)
 
 > Subject: Sponsoring a CS account for an independent world-model / MPC project
 >
@@ -93,8 +91,8 @@ research and education. **Unverified**; see https://ncshare.org.
 > video world model and fine-tuning it on the simulator's driving logs, which needs a single
 > ~80-96 GB GPU.
 >
-> Would you be willing to sponsor a CS department account so I can use the compsci-gpu partition,
-> possibly as an independent study? I'm happy to share the repo and results so far (planner
+> Would you be open to advising it, possibly as an independent study, and do you know if your
+> group has DCC GPU allocation (H200) I could use for the fine-tuning runs? I'm happy to share the repo and results so far (planner
 > reaches 100% of evaluation goals; learned dynamics within 4 cm of true physics over 2 s).
 >
 > Thanks, [name]
