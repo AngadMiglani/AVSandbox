@@ -33,6 +33,11 @@ class ScoreWeights:
     reverse: float = 1.0  # mild preference for driving forward
     stop: float = 8.0  # speed^2 near the goal when stop_at_goal
     stop_radius: float = 0.6  # m
+    # Where collisions come from. "map": the car's disc cover vs. the room SDF (default). "probe": a video
+    # model's per-frame clearance (rollout.extras["clearance"], e.g. from sandbox/probe.py) -- no map
+    # needed for safety. "both": either one flags a hit. Goal progress always uses the map.
+    collision_source: str = "map"
+    probe_hit_m: float = 0.02  # probe clearance below this = collision
 
 
 @dataclass
@@ -83,11 +88,23 @@ class Scorer:
         if start_state is not None:
             threshold = min(0.0, float(self.clearance(start_state)) - 1e-3)
         hit = (clearance < threshold).any(axis=-1)  # (N, H)
+        intrusion = np.clip(w.proximity_margin - clearance, 0, None)
+        proximity = w.proximity * (intrusion**2).sum(axis=(1, 2)) / H
+        if w.collision_source != "map":
+            if "clearance" not in rollout.extras:
+                raise ValueError("collision_source needs rollout.extras['clearance'] (a video model with a probe)")
+            pc = np.asarray(rollout.extras["clearance"])  # (N, K) at the video frames
+            steps = np.asarray(rollout.extras["frame_steps"])
+            probe_hit = np.zeros((N, H), bool)
+            probe_hit[:, steps] = pc < w.probe_hit_m
+            probe_prox = w.proximity * (np.clip(w.proximity_margin - pc, 0, None) ** 2).sum(axis=1) / len(steps)
+            if w.collision_source == "probe":
+                hit, proximity = probe_hit, probe_prox
+            else:
+                hit, proximity = hit | probe_hit, proximity + probe_prox
         collides = hit.any(axis=1)
         first = np.where(collides, hit.argmax(axis=1), H)
         collision = w.collision * collides * (1.0 + (H - first) / H)
-        intrusion = np.clip(w.proximity_margin - clearance, 0, None)
-        proximity = w.proximity * (intrusion**2).sum(axis=(1, 2)) / H
 
         # --- goal progress (geodesic distance at the body center)
         bc = body_centers(S, car)

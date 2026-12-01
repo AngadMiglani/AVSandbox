@@ -50,7 +50,8 @@ def blueprint() -> rrb.Blueprint:
         rrb.Horizontal(
             rrb.Spatial2DView(origin="/world", name="Top-down", background=[235, 235, 238]),
             rrb.Vertical(
-                rrb.Spatial2DView(origin="/camera", name="First-person camera"),
+                rrb.Tabs(rrb.Spatial2DView(origin="/camera", name="First-person camera"),
+                         rrb.Spatial2DView(origin="/dream", name="Dream view (video models)")),
                 rrb.Tabs(rrb.TimeSeriesView(origin="/plots/signals", name="Signals"),
                          rrb.TimeSeriesView(origin="/plots/planner", name="Planner")),
                 rrb.TimeSeriesView(origin="/plots/cost", name="Chosen plan: cost breakdown"),
@@ -133,6 +134,10 @@ class RerunViz:
     def log_image(self, image: np.ndarray | None):
         if image is not None:
             rr.log("camera/image", rr.Image(image))
+
+    def log_dream(self, mosaic: np.ndarray):
+        """Real frame + each candidate's imagined frames (sandbox/viz/dream.py)."""
+        rr.log("dream/candidates", rr.Image(mosaic))
 
     def log_scalars(self, group: str = "signals", **values: float):
         for k, v in values.items():

@@ -98,3 +98,29 @@ def test_frames_to_uint8_handles_diffusers_outputs():
     arr = np.full((1, 3, 4, 8, 3), 0.5)  # output_type="np", batched, floats in [0, 1]
     out = frames_to_uint8(arr)
     assert out.shape == (3, 4, 8, 3) and out.dtype == np.uint8 and out[0, 0, 0, 0] == 128
+
+
+def test_probe_collision_source_and_replan_every():
+    """Scorer can take collisions from a video model's probe clearance; Agent can follow a plan for K steps."""
+    from sandbox.dynamics.base import Rollout
+    from sandbox.dynamics.bicycle import BicycleDynamics
+    from sandbox.env.rc_env import RCCarEnv
+    from sandbox.planner.runner import Agent
+    from sandbox.planner.scorer import Scorer, ScoreWeights
+
+    env = RCCarEnv("corridor", use_camera=False)
+    env.reset(seed=0)
+    s0 = env.car.state.to_array()
+    states = rollout_states(s0, np.zeros((2, 8, 2)), env.car_params)
+    extras = dict(clearance=np.array([[0.3, 0.3, 0.3, 0.3], [0.3, 0.3, 0.01, 0.3]]), frame_steps=np.array([1, 3, 5, 7]))
+    roll = Rollout(states=states, frames=None, extras=extras)
+    sc = Scorer(env.room, env.car_params, ScoreWeights(collision_source="probe")).score(roll, np.zeros((2, 8, 2)), env.goal)
+    assert list(sc.collides) == [False, True] and sc.first_collision[1] == 5
+    sc_map = Scorer(env.room, env.car_params).score(roll, np.zeros((2, 8, 2)), env.goal)
+    assert not sc_map.collides.any()  # the default ignores the probe
+
+    agent = Agent(env, BicycleDynamics(env.car_params), replan_every=5, rng=np.random.default_rng(0))
+    agent.reset()
+    planned = [agent.act(env, env.goal)[1] is not None for _ in range(11)]
+    env.step(np.zeros(2))
+    assert planned == [True, False, False, False, False, True, False, False, False, False, True]

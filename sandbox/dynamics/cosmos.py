@@ -73,6 +73,9 @@ class SimRenderBackend:
         self.cam, self.world_scale = cam, world_scale
         self.state0 = None  # set by CosmosDynamics before each call
 
+    def set_room(self, room):
+        self.camera.set_room(room)
+
     def generate(self, image: np.ndarray, av_actions: np.ndarray, seed: int = 0) -> np.ndarray:
         first = camera_poses(self.state0, self.cam, self.world_scale)
         states = poses_to_states(av_actions_to_poses(av_actions, first), self.cam, self.world_scale)
@@ -144,6 +147,10 @@ class CosmosDynamics:
                  cam: CameraParams = COSMOS_CAMERA, probe=None, sim_dt: float = 0.05, seed: int = 0):
         self.backend, self.path_model = backend, path_model or BicycleDynamics()
         self.world_scale, self.cam, self.probe, self.sim_dt, self.seed = world_scale, cam, probe, sim_dt, seed
+
+    def set_room(self, room):
+        if hasattr(self.backend, "set_room"):
+            self.backend.set_room(room)
 
     def predict(self, obs: Observation, actions: np.ndarray) -> Rollout:
         if obs.state is None or obs.image is None:

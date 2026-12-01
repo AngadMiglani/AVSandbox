@@ -37,25 +37,39 @@ class Agent:
 
     def __init__(self, env: RCCarEnv, model: DynamicsModel, mpc: MPCConfig | None = None,
                  weights: ScoreWeights | None = None, safety: SafetyConfig | None = None,
-                 rng: np.random.Generator | None = None):
+                 rng: np.random.Generator | None = None, replan_every: int = 1, safety_model=None):
+        """replan_every > 1: plan, then follow that plan for this many steps before planning again (for slow
+        models like Cosmos: stop-and-think-and-go). safety_model: a fast model for the per-step safety
+        check (defaults to `model`; for a video model pass the bicycle model)."""
+        self.model = model
         self.scorer = Scorer(env.room, env.car_params, weights)
         mpc = mpc or MPCConfig(delay_steps=env.car_params.delay_steps)
         self.planner = MPCPlanner(model, self.scorer, mpc, rng)
-        self.safety = SafetyFilter(env.room, env.car_params, model, safety)
+        self.safety = SafetyFilter(env.room, env.car_params, safety_model or model, safety)
+        self.replan_every = int(replan_every)
+        self._queue, self._k = None, 0
 
     def set_room(self, room):
         self.scorer.set_room(room)
         self.safety.room = room
+        if hasattr(self.model, "set_room"):
+            self.model.set_room(room)
         self.reset()
 
     def reset(self):
         self.planner.reset()
         self.safety.reset()
+        self._queue, self._k = None, 0
 
     def act(self, env: RCCarEnv, goal: Goal):
         obs = env.observation()
-        plan = self.planner.plan(obs, goal)
-        action, sinfo = self.safety.filter(obs, plan.action, self.planner.pending)
+        plan = None
+        if self._queue is None or self._k >= min(self.replan_every, len(self._queue)):
+            plan = self.planner.plan(obs, goal)
+            self._queue, self._k = plan.plan, 0
+        proposed = self._queue[self._k]
+        self._k += 1
+        action, sinfo = self.safety.filter(obs, proposed, self.planner.pending)
         self.planner.commit(action)
         return action, plan, sinfo
 
