@@ -100,15 +100,20 @@ class SceneCamera:
     height: int
 
 
-def pinhole(width: int = 832, height: int = 480, hfov_deg: float = 90.0):
-    """A distortion-free pinhole CameraSpec (default: the Cosmos 480p canvas with the sandbox's 90° view)."""
+def pinhole(width: int = 832, height: int = 480, hfov_deg: float = 90.0,
+            logical_id: str = "camera_front_wide_120fov"):
+    """A distortion-free pinhole CameraSpec (default: the Cosmos 480p canvas with the sandbox's 90° view).
+
+    NRE only knows the scene's own cameras by name (others fail with NOT_FOUND), so a custom camera reuses
+    one of their `logical_id`s (picks that camera's appearance) with its own intrinsics and resolution,
+    like AlpaSim's camera overrides."""
     _, sensorsim, _ = _protos()
     f = (width / 2) / np.tan(np.radians(hfov_deg) / 2)
     return sensorsim.CameraSpec(
         opencv_pinhole_param=sensorsim.OpenCVPinholeCameraParam(
             principal_point_x=width / 2, principal_point_y=height / 2, focal_length_x=f, focal_length_y=f,
             radial_coeffs=[0.0] * 6, tangential_coeffs=[0.0] * 2, thin_prism_coeffs=[0.0] * 4),
-        logical_id=f"pinhole_{width}x{height}_{hfov_deg:g}", resolution_h=height, resolution_w=width,
+        logical_id=logical_id, resolution_h=height, resolution_w=width,
         shutter_type=sensorsim.ShutterType.GLOBAL)
 
 
