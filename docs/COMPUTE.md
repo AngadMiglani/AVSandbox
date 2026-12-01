@@ -43,8 +43,14 @@ So the cluster matters for Phase 5, and it's a nice speedup for Phase 4 sweeps.
   | RTX A5000 | 24 GB | 124 | small models |
   | V100 / P100 / 2080 Ti | 32 / 12 / 11 GB | 10 / 26 / 30 | small models |
 
-  **Unverified:** which partition holds the 96 GB nodes and their Slurm GPU names. Once logged in:
-  `sinfo -p compsci-gpu -o "%N %G"`.
+  **Checked on the cluster** (`sinfo -p compsci-gpu -o "%N %G"`, 2026-12-01), all in `compsci-gpu`:
+
+  | Slurm GPU name | nodes | request with |
+  |---|---|---|
+  | `rtx_pro_6000` (96 GB) | compsci-cluster-fitz-[45-49], 4 each | `--gres=gpu:rtx_pro_6000:1` |
+  | `a6000` (48 GB) | compsci-cluster-fitz-[05-08], 4 each | `--gres=gpu:a6000:1` |
+  | `a5000` (24 GB) | compsci-cluster-fitz-[01-04,09-34] + some linux nodes | `--gres=gpu:a5000:1` |
+  | `rtx_5000`, `v100`, `p100`, `rtx_2080` | linux*, gpu-compute* | |
 - **Personal projects:** the pages say accounts are for "students, guests and research
   associates" and neither allow nor forbid personal work. Be a good citizen on shared GPUs: short
   jobs, release GPUs when done, don't park interactive sessions on them.
@@ -78,8 +84,7 @@ research and education. **Unverified**; see https://ncshare.org.
 
 ## Recommended path
 
-1. **Now:** `ssh <netid>@login.cs.duke.edu`, run `sinfo -p compsci-gpu -o "%N %G"` to see which
-   nodes have the 96 GB RTX PRO 6000s, and note the Slurm GPU type name.
+1. **Done:** logged in and listed the GPU types (table above).
 2. **Before Phase 5:** move the repo to a private GitHub repo (or `git bundle` / `rsync`), set it
    up on the cluster as below, and run the GPU check job.
 3. **Optional:** if you later want H200s on the DCC or a research home for the project, email a
@@ -118,6 +123,7 @@ Job scripts are in `scripts/slurm/` (submit from the repo root):
 
 ```bash
 sbatch scripts/slurm/gpu_check.sbatch                               # what GPU did I get? does torch see it?
+sbatch --gres=gpu:rtx_pro_6000:1 scripts/slurm/gpu_check.sbatch    # ask for a 96 GB card specifically
 NAME=lidar_stuck ARGS="--stuck" sbatch scripts/slurm/train_ppo.sbatch
 sbatch scripts/slurm/evaluate.sbatch
 squeue -u $USER          # your jobs

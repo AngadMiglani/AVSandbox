@@ -1,6 +1,8 @@
 #!/bin/bash
 # Which GPU did Slurm give me, and can PyTorch use it?
-# Usage (Duke CS cluster): sbatch scripts/slurm/gpu_check.sbatch
+# Usage (Duke CS cluster): sbatch scripts/slurm/gpu_check.sbatch            (any free GPU)
+#   a specific type:        sbatch --gres=gpu:rtx_pro_6000:1 scripts/slurm/gpu_check.sbatch
+#   CS GPU types (sinfo 2026-12-01): rtx_pro_6000 (96 GB), a6000 (48 GB), rtx_5000, a5000, v100, p100, rtx_2080
 # On the DCC use --partition=gpu-common instead.
 #SBATCH --job-name=rc-gpu-check
 #SBATCH --partition=compsci-gpu
