@@ -17,10 +17,13 @@ NUREC="/usr/xtmp/$USER/nurec"
 SIF="$NUREC/nre-ga_26.04.01.sif"
 PORT=$(( 50300 + SLURM_JOB_ID % 200 ))
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
-mkdir -p "/tmp/$USER-nre"
-# serve-grpc flags as in AlpaSim's base_config.yaml (no ego-hood masks; one scene, one worker)
-apptainer exec --nv --cleanenv --bind "$NUREC/scenes:/mnt/nre-data" \
-  --env HOME=/tmp/$USER-nre,XDG_CACHE_HOME=/tmp/$USER-nre/.cache,OMP_NUM_THREADS=1 \
+mkdir -p "/tmp/$USER-nre" "$NUREC/ptx_cache"
+# serve-grpc flags as in AlpaSim's base_config.yaml (no ego-hood masks; one scene, one worker).
+# The image is read-only under Apptainer: NRE writes a CUDA ptx cache inside /app, so bind a writable
+# folder there, and --writable-tmpfs catches any other small writes.
+apptainer exec --nv --cleanenv --writable-tmpfs --home "/tmp/$USER-nre" \
+  --bind "$NUREC/scenes:/mnt/nre-data" --bind "$NUREC/ptx_cache:/app/run.runfiles/_main/libs/nrend/ptx_cache" \
+  --env XDG_CACHE_HOME=/tmp/$USER-nre/.cache,OMP_NUM_THREADS=1 \
   "$SIF" /app/run serve-grpc --port="$PORT" --host=127.0.0.1 \
   --artifact-glob="/mnt/nre-data/**/*.usdz" --no-enable-nrend --cache-size=2 --max-workers=1 \
   > "slurm-nre-server-$SLURM_JOB_ID.log" 2>&1 &

@@ -24,6 +24,10 @@ run on our GPUs yet unless marked **verified**.
   Blackwell (GB202, our RTX PRO 6000) supported. https://docs.nvidia.com/nurec/api/grpc_api_guide.html
 - Docker-only officially; pulls anonymously (14.3 GB). We run it with Apptainer
   (`scripts/slurm/nre_pull.sbatch`); untested until that job reports.
+- **Verified 2026-12-01:** `apptainer pull` of the image works (23 min, built on xtmp: BUGS #12).
+  Under Apptainer the image is read-only and NRE writes a ptx cache to
+  `/app/run.runfiles/_main/libs/nrend/ptx_cache` (`[Errno 30] Read-only file system` otherwise): bind a
+  writable folder there and add `--writable-tmpfs` (scripts/slurm/nurec_render_test.sbatch).
 - Client protos: AlpaSim's `src/grpc/alpasim_grpc/v0/sensorsim.proto`.
 - Fallback renderer: `nv-tlabs/3dgrut` (pip/uv, no root) has a NuRec USD importer, but 26.10 scenes
   lack the `volume.nurec` it reads; fidelity on AV scenes unverified.
