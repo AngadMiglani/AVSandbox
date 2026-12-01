@@ -61,7 +61,20 @@ means true meters.
 `sbatch scripts/slurm/cosmos_zero_shot.sbatch` and
 `ARGS="--world-scale 1 --out outputs/cosmos/zero_shot_ws1" sbatch scripts/slurm/cosmos_zero_shot.sbatch`
 
-**Result:** pending.
+**Result** (Cosmos3-Edge zero-shot, the same 8 clips, coarse 104x60 PSNR in dB vs the real frames,
+higher is better; "frozen" = repeating frame 0):
+
+| | 1 s | 3 s | 6 s |
+|---|---|---|---|
+| world_scale 10 | 17.3 | 14.4 | 13.5 |
+| world_scale 1 | 17.9 | 14.7 | 14.0 |
+| frozen frame 0 | 17.6 | 14.3 | 13.9 |
+
+**Takeaway:** no real difference: both scales are within ~0.5 dB of just repeating the first frame,
+so zero-shot quality doesn't depend on the scale. The GIFs show why: the camera turns the right way,
+but the model doesn't keep the room's look (it invents walls, a figure, even an outdoor road in the
+corridor). World scale stays 10 for fine-tuning (motion in the range of the AV data); revisit if the
+fine-tuned model struggles with speed.
 
 ---
 

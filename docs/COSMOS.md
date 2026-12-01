@@ -72,3 +72,22 @@ The cookbook has a "Forward dynamics: post-train a forward-dynamics model on DRO
 - **Pose:** camera pose from the car state (mount 0.28 m ahead of the rear axle, 0.12 m up), world z up,
   camera axes: right = (sin h, -cos h, 0), down = (0, 0, -1), forward = (cos h, sin h, 0).
 - **Resolution:** the sandbox camera renders at 832x480 (same 90° horizontal FOV) for Cosmos.
+
+## Zero-shot results (2026-12-01, CS cluster, RTX PRO 6000)
+
+`scripts/cosmos_zero_shot.py --backend diffusers --clips 8` (Cosmos3-Edge, 30 steps): frame 0 + the
+car's actual motion as AV actions, 60 predicted frames compared with the real ones.
+
+- **Speed:** 8.5 s per 60-frame clip (~0.14 s per frame); first call ~18 s (warm-up). Peak GPU memory
+  12.2 GiB, so Edge fits easily on the 48 GB and 96 GB cards.
+- **Quality:** coarse PSNR 17.3 / 14.4 / 13.5 dB at 1 / 3 / 6 s, vs 17.6 / 14.3 / 13.9 for repeating
+  frame 0. Zero-shot is no better than standing still in pixel terms.
+- **What the GIFs show** (`outputs/cosmos/zero_shot/*.gif` on the cluster):
+  - Motion direction is right. Turns move the scene the right way, so the action encoding works.
+  - Appearance drifts once new parts of the room come into view: wrong colors and objects, a person,
+    and in the corridor clip a real outdoor road by 3 s (the AV data prior).
+- **World scale 1 vs 10:** no real difference (EXPERIMENTS #5).
+- **Video MPC with Cosmos** (corridor, 12 candidates, 2 s horizon, map collisions): ~35 s of
+  thinking per plan (12 x ~2.9 s per 20-frame chunk).
+
+Next: fine-tune on 2,000 sandbox clips (`cosmos_ft/`) and repeat this test.
