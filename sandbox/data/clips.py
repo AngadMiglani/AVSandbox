@@ -1,0 +1,83 @@
+"""Short driving clips for the video world model: 10 fps camera frames + the car states behind them.
+
+A clip is the MPC (bicycle model) driving a random task for `seconds`, with the camera rendered at
+Cosmos's 480p canvas every second sim step. Used by the zero-shot test, probe training and fine-tuning.
+Seeds 5000+ so clips never overlap the eval tasks (1000+).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from sandbox.dynamics.cosmos_actions import AV_FPS
+from sandbox.env.camera import Camera, CameraParams
+from sandbox.env.car import CarParams
+from sandbox.env.rc_env import RCCarEnv
+from sandbox.env.room import list_rooms, load_room, random_room, sample_start_goal
+from sandbox.evaluation import Task, make_agent
+from sandbox.goals.schema import Goal
+from sandbox.planner.runner import run_episode
+
+
+@dataclass
+class Clip:
+    frames: np.ndarray  # (K + 1, H, W, 3) uint8 at 10 fps; frame 0 = the start
+    states: np.ndarray  # (2K + 1, STATE_DIM) at 20 Hz; states[2k] is what frame k shows
+    room: str
+    seed: int
+
+    def save(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(path, frames=self.frames, states=self.states, room=self.room, seed=self.seed)
+
+    @classmethod
+    def load(cls, path: Path) -> "Clip":
+        d = np.load(path)
+        return cls(d["frames"], d["states"], str(d["room"]), int(d["seed"]))
+
+
+def clip_task(seed: int) -> Task:
+    """The task (room, start, goal) behind clip `seed`; rooms cycle through every layout + random rooms."""
+    names = list_rooms() + ["random"]
+    rng = np.random.default_rng(seed)
+    name = names[seed % len(names)]
+    room = random_room(rng) if name == "random" else load_room(name)
+    start, goal = sample_start_goal(room, rng)
+    return Task(seed, room, start, Goal(goal))
+
+
+def make_clip(index: int, seconds: float = 6.0, cam: CameraParams | None = None, base_seed: int = 5000) -> Clip:
+    cam = cam or CameraParams(width=832, height=480)
+    task = clip_task(base_seed + index)
+    car = CarParams()
+    env = RCCarEnv(task.room, car_params=car, use_camera=False, max_steps=10_000)
+    agent = make_agent("mppi", "bicycle", env, car, seed=index)
+    sim_steps = int(round(seconds / car.dt))
+    states = []
+    run_episode(env, agent, reset_options={"room": task.room, "start": task.start, "goal": task.goal},
+                seed=index, max_steps=sim_steps,
+                on_step=lambda e, *a: states.append(e.car.state.to_array()))
+    env.reset(seed=index, options={"room": task.room, "start": task.start, "goal": task.goal})
+    states = [env.car.state.to_array()] + states
+    states += [states[-1]] * (sim_steps + 1 - len(states))  # reached the goal early: hold still
+    states = np.array(states[: sim_steps + 1])
+    stride = int(round(1.0 / (AV_FPS * car.dt)))
+    camera = Camera(task.room, cam)
+    frames = np.stack([camera.render(s) for s in states[::stride]])
+    return Clip(frames, states, task.room.name, base_seed + index)
+
+
+def load_or_make_clips(folder: Path, n: int, seconds: float = 6.0, base_seed: int = 5000) -> list[Clip]:
+    clips = []
+    for i in range(n):
+        path = folder / f"clip_{base_seed + i}.npz"
+        if path.exists():
+            clips.append(Clip.load(path))
+        else:
+            clip = make_clip(i, seconds, base_seed=base_seed)
+            clip.save(path)
+            clips.append(clip)
+    return clips

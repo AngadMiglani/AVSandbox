@@ -6,10 +6,31 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 5 | 2026-12-01 | Cosmos AV actions: scale translations x10 (1/10-scale car looks like a full-size car) | `cosmos_zero_shot.py --world-scale` | pending (cluster zero-shot) |
 | 4 | 2026-11-30 | PPO gets the map's which-way hint (geodesic gradient) | `train_ppo.py --nav-hint` | measured: 82% (best PPO) |
 | 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | measured: 52% -> 76%, timeouts 28% -> 4% |
 | 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | measured: 52% -> 64%, doorway 9 -> 20 of 31 |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
+
+---
+
+## 5. World scale for Cosmos's AV actions
+
+**Proposed by:** Claude, while mapping the sandbox to Cosmos 3's AV action format (docs/COSMOS.md).
+
+**Problem it targets:** Cosmos's AV domain was trained on real cars: camera ~1.5 m up, moving several
+m/s. Our 1/10-scale car's camera is 0.12 m up and moves ~0.5 m/s. Camera images don't change if the
+whole world is scaled up, so the same pictures are equally consistent with "a full-size car in a 10x
+room". Reporting translations x10 should put our motion in the range the model knows.
+
+**Change:** `states_to_av_actions(..., world_scale=10)` (default in the Cosmos code); `world_scale=1`
+means true meters.
+
+**Run:** on the cluster, the same 8 clips with both settings:
+`sbatch scripts/slurm/cosmos_zero_shot.sbatch` and
+`ARGS="--world-scale 1 --out outputs/cosmos/zero_shot_ws1" sbatch scripts/slurm/cosmos_zero_shot.sbatch`
+
+**Result:** pending.
 
 ---
 

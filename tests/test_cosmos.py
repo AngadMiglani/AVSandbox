@@ -63,3 +63,38 @@ def test_pad_chunk_holds_still():
     assert p.shape == (3, 12, 9)
     poses = av_actions_to_poses(p[0])
     np.testing.assert_allclose(poses[-1], poses[-3], atol=1e-9)  # the two padded rows don't move
+
+
+def test_cosmos_dynamics_with_sim_render_backend_matches_true_path():
+    """End to end: commands -> path -> AV actions -> decoded path -> rendered frames == frames of the true path."""
+    from sandbox.dynamics.base import Observation
+    from sandbox.dynamics.cosmos import CosmosDynamics, SimRenderBackend
+    from sandbox.env.camera import Camera, CameraParams
+    from sandbox.env.car import CarState
+    from sandbox.env.room import load_room
+
+    room, cam = load_room("corridor"), CameraParams(width=96, height=64)
+    s0 = np.array([1.0, 0.8, 0.0, 0.5, 0.0])
+    camera = Camera(room, cam)
+    obs = Observation(state=CarState.from_array(s0), image=camera.render(s0), t=0.0)
+    acts = np.stack([np.tile([0.0, 0.6], (16, 1)), np.tile([0.8, 0.6], (16, 1))])
+    model = CosmosDynamics(SimRenderBackend(room, cam), cam=cam)
+    r = model.predict(obs, acts)
+    assert r.states.shape == (2, 16, 5) and r.frames.shape == (2, 8, 64, 96, 3)
+    for n in range(2):
+        for j, step in enumerate(r.extras["frame_steps"]):
+            truth = camera.render(r.states[n, step])
+            assert np.abs(truth.astype(int) - r.frames[n, j]).mean() < 1.0
+    assert not np.array_equal(r.frames[0, -1], r.frames[1, -1])  # turning changes what it sees
+
+
+def test_frames_to_uint8_handles_diffusers_outputs():
+    from PIL import Image
+
+    from sandbox.dynamics.cosmos import frames_to_uint8
+
+    pil = [Image.new("RGB", (8, 4), (10, 20, 30))] * 3  # output_type="pil" (the default)
+    assert frames_to_uint8(pil).shape == (3, 4, 8, 3) and frames_to_uint8(pil)[0, 0, 0, 2] == 30
+    arr = np.full((1, 3, 4, 8, 3), 0.5)  # output_type="np", batched, floats in [0, 1]
+    out = frames_to_uint8(arr)
+    assert out.shape == (3, 4, 8, 3) and out.dtype == np.uint8 and out[0, 0, 0, 0] == 128
