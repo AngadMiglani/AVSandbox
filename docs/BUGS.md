@@ -8,7 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
-| 12 | 2026-12-01 | cluster / NuRec | Renderer container pull OOM-killed; uv builds fail on NFS home too | (this commit) |
+| 12 | 2026-12-01 | cluster / NuRec | Renderer container pull OOM-killed; uv builds fail on NFS home too | `6eff166` |
 | 11 | 2026-12-01 | cluster / fine-tuning | 10k-step fine-tune crashed at step 1000 (LR schedule ran out) | `0180cb7` |
 | 10 | 2026-12-01 | cluster / fine-tuning | Fine-tune smoke test segfaulted in NCCL before step 1 | `f9da10d` |
 | 9 | 2026-12-01 | cluster / fine-tuning | Fine-tune setup died: framework couldn't find `uv` | `894ee55` |
