@@ -24,3 +24,21 @@ SCRIPT=scripts/render/smoke_test.py ARGS="--engine eevee --out outputs/render/sm
 
 - The job keeps Blender's temp/cache files in node-local `/tmp/$USER-blender-<job>` (small; `/tmp` is a RAM disk,
   BUGS #12) and deletes them at exit.
+
+## R2: procedural RC car (done 2026-12-01)
+
+```bash
+SCRIPT=scripts/render/car_still.py ARGS="--out outputs/render/car_steer --quality pretty" sbatch scripts/slurm/render.sbatch
+```
+
+- `scripts/render/rc_car.py` builds the car from code (no modeling): chassis plate, bumpers, beveled orange shell,
+  glass cab, rear wing, forward camera at the sim's mount (0.28 m ahead of the rear axle, 0.12 m up), lidar puck
+  with a glowing ring, 4 wheels (tire + hex rim + a coloured bar so spin shows).
+- Origin = rear-axle center on the floor, +x forward: a sim state (x, y, heading) is the root at (x, y, 0) rotated
+  `heading` about z. Front wheels sit on steer pivots (rotation z = the logged *actual* steer angle, + = left);
+  every wheel spins about y by distance / radius (`sandbox/render/geometry.py`, tested in
+  `tests/test_render_geometry.py`, including that the 3D body box equals the sim's collision rectangle).
+- Render-only sizes (not in the physics): wheel radius 0.05 m, wheel width 0.04 m, track 0.16 m, so the outer wheel
+  faces sit exactly on the 0.20 m collision width.
+- Still render: three cars at -0.5 / 0 / +0.5 rad, isometric + top views, Cycles OptiX 64 samples, 1280x720:
+  9.4 s for both views.
