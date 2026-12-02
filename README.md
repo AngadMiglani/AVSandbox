@@ -10,7 +10,32 @@ Docs: [docs/SPEC.md](docs/SPEC.md) (build spec), [docs/BUGS.md](docs/BUGS.md) (e
 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) (ideas tried and their results),
 [docs/COMPUTE.md](docs/COMPUTE.md) (running on Duke compute clusters),
 [docs/COSMOS.md](docs/COSMOS.md) (Cosmos 3 facts + Phase 5 status),
-[AGENTS.md](AGENTS.md) (guide for coding agents; `CLAUDE.md` imports it).
+[docs/NUREC.md](docs/NUREC.md) (real reconstructed street scenes), [docs/RENDER.md](docs/RENDER.md) (3D renders),
+[AGENTS.md](AGENTS.md) (guide for coding agents; `CLAUDE.md` imports it). MIT licensed ([LICENSE](LICENSE)).
+
+## See it drive
+
+**Camera only, no map, imagining the future.** The car sees only its camera. Before each move it imagines what
+the camera would show along 12 candidate plans, reads obstacle distances from those imagined frames, and picks the
+best plan. It reaches the red backpack in 27.7 s (shown at 2x speed). The map on the left is for you, not the car:
+candidate plans in green (fine) or red (predicted crash), the chosen one in blue. Right: the camera and the imagined
+futures, the chosen plan outlined in green. ([full-speed MP4](media/camera_only_imagination_living_room.mp4),
+[EXPERIMENTS #9](docs/EXPERIMENTS.md))
+
+![camera-only driving with imagination](media/camera_only_imagination_living_room.gif)
+
+**Cosmos 3 before fine-tuning.** Given the first frame and the car's real motion, NVIDIA's Cosmos3-Edge (zero-shot)
+gets the turn direction right but not the world: the corridor becomes an outdoor road within 3 s. Left: real camera,
+right: Cosmos.
+
+![Cosmos zero-shot in the corridor](media/cosmos_zero_shot_corridor.gif)
+![Cosmos zero-shot in a random room](media/cosmos_zero_shot_random_room.gif)
+
+**The 3D car** for demo renders (Blender, built from code: front wheels steered to -0.5, 0, +0.5 rad).
+
+![procedural RC car](media/rc_car_render.jpg)
+
+Renders of the real NuRec street scenes are not included: NVIDIA's dataset license doesn't allow redistributing them.
 
 ## Status
 
@@ -20,7 +45,7 @@ Docs: [docs/SPEC.md](docs/SPEC.md) (build spec), [docs/BUGS.md](docs/BUGS.md) (e
 | 2 | MPC with ground-truth dynamics | done (50-run eval: 100% MPPI, 100% random shooting) |
 | 3 | Learned dynamics (MLP) | done (learned-model MPC 100% vs. 100% ground truth; data-scaling plot) |
 | 4 | PPO baseline | done (comparison table below; best PPO 82% vs. MPC 100%) |
-| 5 | Cosmos 3 world model (GPU) | in progress: laptop parts done (Cosmos wrapper, probe, video MPC, dream view); cluster runs queued ([docs/COSMOS.md](docs/COSMOS.md)) |
+| 5 | Cosmos 3 world model (GPU) | in progress: zero-shot test, 10k-step fine-tune, Cosmos MPC reached the corridor goal; camera-only driving with no map ([EXPERIMENTS #9](docs/EXPERIMENTS.md): perfect imagination 3/6 vs reacting 2/6); policy mode (#10); real street scenes with NuRec ([docs/COSMOS.md](docs/COSMOS.md)) |
 | 6 | Natural-language goals | not started |
 
 ## Setup

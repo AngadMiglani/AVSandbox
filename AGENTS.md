@@ -89,7 +89,8 @@ docs/BUGS.md             every bug fixed: symptom, cause, fix, verification, reg
    "Done when" checks. After each phase: run tests, run the demo, summarize what works and
    what doesn't, and stop for the user.
 2. **Commit often**, in small working steps, with descriptive messages. Commits in this repo
-   are authored with the repo-local git config (`user.email` is set locally; don't change it).
+   are authored with the repo-local git config (`user.email` is the owner's GitHub noreply address,
+   set locally since the repo went public; don't change it).
 3. **Every bug fix gets an entry in `docs/BUGS.md`** (symptom, cause, fix, verification,
    regression test, commit) and a regression test in `tests/`. Add it in the same commit as
    the fix, or right after.

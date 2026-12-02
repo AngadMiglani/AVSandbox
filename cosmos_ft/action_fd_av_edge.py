@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+# Adapted from NVIDIA cosmos-framework's action_fd_droid_posttrain (commit 5e7344e); changes described below.
 # Copied into NVIDIA cosmos-framework at
 # cosmos_framework/configs/base/experiment/action/posttrain_config/action_fd_av_edge.py and registered in
 # cosmos_framework/configs/base/config.py by scripts/slurm/cosmos_ft_setup.sbatch.

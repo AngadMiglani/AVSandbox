@@ -90,28 +90,9 @@ research and education. **Unverified**; see https://ncshare.org.
    595.84 / CUDA 13.2, `torch 2.15.0+cu132`, `cuda True`. Note for Phase 5: Blackwell is compute
    capability 12.x, so any compiled CUDA extensions (flash-attention, Transformer Engine) need
    builds that support it.
-2. **Before Phase 5:** move the repo to a private GitHub repo (or `git bundle` / `rsync`), set it
-   up on the cluster as below, and run the GPU check job.
-3. **Optional:** if you later want H200s on the DCC or a research home for the project, email a
-   professor whose work is close (robotics, RL, world models, vision); draft below.
-
-### Draft email to a potential advisor (optional)
-
-> Subject: Sponsoring a CS account for an independent world-model / MPC project
->
-> Hi Professor ___,
->
-> I'm a CS undergrad working on a self-directed project: a simulated RC car that plans by
-> imagining futures with a learned dynamics model (MPC with sampling), comparing a hand-written
-> physics model, a learned MLP, and a PPO baseline. The next step is swapping in NVIDIA's Cosmos 3
-> video world model and fine-tuning it on the simulator's driving logs, which needs a single
-> ~80-96 GB GPU.
->
-> Would you be open to advising it, possibly as an independent study, and do you know if your
-> group has DCC GPU allocation (H200) I could use for the fine-tuning runs? I'm happy to share the repo and results so far (planner
-> reaches 100% of evaluation goals; learned dynamics within 4 cm of true physics over 2 s).
->
-> Thanks, [name]
+2. **Done:** the repo runs on the cluster (setup below); Phase 5 jobs are in `scripts/slurm/`.
+3. **Optional:** for H200s on the DCC or a research home for the project, ask a professor whose work is
+   close (robotics, RL, world models, vision) about advising it.
 
 ## Setting this repo up on a cluster
 
