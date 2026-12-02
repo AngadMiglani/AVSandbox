@@ -41,6 +41,59 @@ CONDITIONS = ["map_oracle", "map_straight", "camera_reactive", "camera_imagine_s
 CAMERA_WEIGHTS = dict(collision_source="probe", goal_source="euclidean")
 
 
+class DriveRecorder:
+    """One 1280x720 frame per sim step: top-down map (display only), the real camera, the latest dream view."""
+
+    def __init__(self, env: RCCarEnv, car: CarParams, title: str):
+        from sandbox.viz.topdown import TopDownRenderer
+
+        self.env, self.car, self.title = env, car, title
+        self.top = TopDownRenderer(env.room, px_per_m=80)
+        self.frames, self.paths, self.dream = [], [], None
+
+    def on_step(self, env, action, plan, sinfo, info):
+        from PIL import Image, ImageDraw
+
+        from sandbox.viz.dream import dream_mosaic
+
+        if plan is not None:
+            S = plan.rollout.states
+            best = int(np.argmin(plan.score.total))
+            self.paths = [(S[n, :, :2], (220, 60, 50) if plan.score.collides[n] else (60, 170, 90))
+                          for n in range(len(S)) if n != best] + [(S[best, :, :2], (20, 90, 230))]
+            if plan.rollout.frames is not None:
+                self.dream = dream_mosaic(plan.obs.image, plan.rollout, plan.score, chosen=best, max_rows=4)
+        top = Image.fromarray(self.top.render(env.car.state, self.car, trail=np.array(env.trail),
+                                              goal=env.goal_point(), paths=self.paths))
+        canvas = Image.new("RGB", (1280, 720), (255, 255, 255))
+        top.thumbnail((640, 690))
+        canvas.paste(top, (0, 30))
+        cam = Image.fromarray(env.observation().image).resize((624, 360))
+        canvas.paste(cam, (648, 30))
+        if self.dream is not None:
+            dream = Image.fromarray(self.dream)
+            dream.thumbnail((624, 320))
+            canvas.paste(dream, (648, 396))
+        d = ImageDraw.Draw(canvas)
+        d.text((8, 8), f"{self.title}    t = {env.t:4.1f} s", fill=(20, 20, 20))
+        d.text((648, 18), "camera (what the car sees)", fill=(80, 80, 80))
+        if self.dream is not None:
+            d.text((648, 392 - 10), "imagined futures of the candidate plans (chosen in green)", fill=(80, 80, 80))
+        d.text((8, 704), "map for display only: candidate plans green = OK, red = predicted crash, blue = chosen",
+               fill=(80, 80, 80))
+        self.frames.append(np.asarray(canvas))
+
+    def save(self, path: Path, outcome: str) -> Path:
+        import imageio.v3 as iio
+        from PIL import Image, ImageDraw
+
+        last = Image.fromarray(self.frames[-1])
+        ImageDraw.Draw(last).text((900, 8), outcome.upper(), fill=(0, 140, 0) if "reached" in outcome else (200, 0, 0))
+        frames = self.frames + [np.asarray(last)] * 40  # hold the last frame 2 s
+        iio.imwrite(path, np.stack(frames), fps=int(round(1 / self.car.dt)), codec="libx264", plugin="pyav")
+        return path
+
+
 def build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng):
     mpc = MPCConfig(method="random", delay_steps=car.delay_steps,
                     sampler=SamplerConfig(n_candidates=args.candidates, horizon=args.horizon))
@@ -78,6 +131,8 @@ def main():
                     help="imagined frames -> clearance: same ray checker as camera_reactive (rays) or front probe")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--rerun", action="store_true", help="watch each run live in Rerun (map, plans, dream view)")
+    ap.add_argument("--video", action="store_true",
+                    help="save <out>/<condition>_<room>.mp4: map (display only) + camera + dream view, real time")
     ap.add_argument("--out", default="outputs/camera_only")
     args = ap.parse_args()
 
@@ -95,7 +150,11 @@ def main():
             env = RCCarEnv(room, car_params=car, camera_params=COSMOS_CAMERA, max_steps=int(args.seconds / car.dt))
             env.reset(seed=args.seed)
             agent = build_agent(cond, env, car, probe, args, np.random.default_rng(args.seed))
-            viz, on_step = None, None
+            viz, on_step, recorder = None, None, None
+            if args.video:
+                recorder = DriveRecorder(env, car, f"{cond} in {room}: the car sees only the camera "
+                                                   "(the map is for display)")
+                on_step = recorder.on_step
             if args.rerun:
                 from sandbox.viz.dream import dream_mosaic
                 from sandbox.viz.rerun_viz import RerunViz
@@ -108,6 +167,10 @@ def main():
                                                    chosen=int(np.argmin(plan.score.total))))
             t0 = time.perf_counter()
             r = run_episode(env, agent, seed=args.seed, viz=viz, on_step=on_step)
+            if recorder is not None:
+                outcome = "reached the goal" if r.success else "COLLIDED" if r.collided else "did not reach the goal"
+                path = recorder.save(out / f"{cond}_{room}.mp4", f"{outcome} in {r.time_s:.1f} s")
+                print(f"  video: {path}", flush=True)
             row = dict(condition=cond, room=room, success=r.success, collided=r.collided,
                        timeout=not (r.reached or r.collided), sim_seconds=r.time_s, final_goal_dist=r.final_goal_dist,
                        emergency_stops=r.n_emergency_stops, wall_seconds=time.perf_counter() - t0)
