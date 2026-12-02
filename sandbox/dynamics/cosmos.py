@@ -128,6 +128,29 @@ class DiffusersBackend:
         return frames_to_uint8(out.video)
 
 
+    def policy(self, image: np.ndarray, prompt: str, chunk: int = 20, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+        """Policy mode (EXPERIMENTS #10): first frame + a language goal -> (AV action rows (chunk, 9), the video of
+        that motion (chunk + 1, H, W, 3) uint8). Needs a general-purpose checkpoint with an AV policy
+        (Cosmos3-Nano or Super; Edge has none, docs/NUREC.md)."""
+        import torch
+        from diffusers import CosmosActionCondition
+        from PIL import Image
+
+        pipe = self.pipe or self.load()
+        t0 = time.perf_counter()
+        out = pipe(
+            prompt=prompt,
+            action=CosmosActionCondition(mode="policy", chunk_size=chunk, domain_name="av",
+                                         resolution_tier=self.resolution_tier, view_point="ego_view",
+                                         image=Image.fromarray(np.asarray(image, dtype=np.uint8))),
+            fps=self.fps, num_inference_steps=self.steps, guidance_scale=self.guidance, use_system_prompt=False,
+            generator=torch.Generator(device="cuda").manual_seed(seed),
+        )
+        self.last_seconds = time.perf_counter() - t0
+        actions = out.action[0].float().numpy()[:chunk]
+        return actions, frames_to_uint8(out.video)
+
+
 def frames_to_uint8(video) -> np.ndarray:
     """diffusers returns a list of PIL images or a float array in [0, 1]; normalize to (T, H, W, 3) uint8."""
     if isinstance(video, (list, tuple)) and len(video) and hasattr(video[0], "size"):

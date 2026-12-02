@@ -15,6 +15,29 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 ---
 
+## 10. Cosmos policy mode: the model picks the motion, and its own predicted video checks it
+
+**Proposed by:** the user (2026-12-01): "why didn't we use the policy mode? ... we can try that and predicted
+futures."
+
+**Problem it targets:** in #9 the candidates are random command sequences and Cosmos only imagines their video
+(forward dynamics). Policy mode generates the motion itself from the current frame and a language goal, *and* returns
+the video it expects that motion to produce, so it can propose good candidates (fewer needed) and each comes with its
+own imagined future to check.
+
+**Change (planned, as options):** `DiffusersBackend.policy(image, prompt)` (done; needs Cosmos3-Nano, 16B: Edge has
+no AV policy). Then two conditions for `scripts/camera_only.py`:
+- `camera_cosmos_policy`: follow Nano's predicted path for 0.5 s, replan (pure policy, the goal only as text).
+- `camera_cosmos_policy_check`: sample several policy rollouts, score each by its own predicted video (same ray
+  checker as #9) + the straight-line goal, execute the best.
+
+**Run:** step 1, zero-shot sanity check on a sandbox frame and a NuRec street frame, 3 prompts x 2 seeds:
+`sbatch scripts/slurm/cosmos_policy_smoke.sbatch` -> `outputs/cosmos/policy_smoke/` (paths plot, GIFs, timings).
+
+**Result:** pending.
+
+---
+
 ## 9. Camera-only driving: no floor plan, Cosmos imagines each candidate's future
 
 **Proposed by:** the user (2026-12-01), on learning that every planner so far used the room map: "we need to do
