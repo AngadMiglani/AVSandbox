@@ -38,13 +38,15 @@ def main():
         set_car_pose(car, 0.0, y, 0.0, steer=steer, spin=0.6 * i)
         text_label(scene, f"steer {steer:+.1f} rad", (-0.27, y - 0.012, 0.001), size=0.035)
         cars.append(car)
-    text_label(scene, "front: +x ->", (0.45, 0.46, 0.001), size=0.03)
+    text_label(scene, "front (+x) ->", (0.55, 0.0, 0.001), size=0.03)
 
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
-    for view, rot, scale in [("iso", (54.736, 0.0, 45.0), 1.25), ("top", (0.0, 0.0, 0.0), 1.15)]:
-        scene.camera = ortho_camera(scene, (0.06, 0.0, 0.05), scale, rotation_deg=rot, name=view)
+    # ortho_scale spans the frame's long side (1280 px); the top view must fit 3 cars (~0.85 m) in the 720 px side
+    for view, rot, scale, target in [("iso", (54.736, 0.0, 45.0), 1.35, (0.12, 0.0, 0.05)),
+                                     ("top", (0.0, 0.0, 0.0), 1.75, (0.15, 0.0, 0.0))]:
+        scene.camera = ortho_camera(scene, target, scale, rotation_deg=rot, name=view)
         scene.render.filepath = str(out) + f"_{view}.png"
         bpy.ops.render.render(write_still=True)
     print(f"CAR STILL OK: {how}, 2 views in {time.perf_counter() - t0:.1f}s -> {out}_iso.png, {out}_top.png",
