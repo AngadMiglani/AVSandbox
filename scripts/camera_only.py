@@ -77,6 +77,7 @@ def main():
     ap.add_argument("--clearance", choices=["rays", "probe"], default="rays",
                     help="imagined frames -> clearance: same ray checker as camera_reactive (rays) or front probe")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--rerun", action="store_true", help="watch each run live in Rerun (map, plans, dream view)")
     ap.add_argument("--out", default="outputs/camera_only")
     args = ap.parse_args()
 
@@ -94,8 +95,19 @@ def main():
             env = RCCarEnv(room, car_params=car, camera_params=COSMOS_CAMERA, max_steps=int(args.seconds / car.dt))
             env.reset(seed=args.seed)
             agent = build_agent(cond, env, car, probe, args, np.random.default_rng(args.seed))
+            viz, on_step = None, None
+            if args.rerun:
+                from sandbox.viz.dream import dream_mosaic
+                from sandbox.viz.rerun_viz import RerunViz
+
+                viz = RerunViz(app_id=f"camera_only_{cond}_{room}")
+
+                def on_step(env, action, plan, sinfo, info, viz=viz):
+                    if plan is not None and plan.rollout.frames is not None:
+                        viz.log_dream(dream_mosaic(plan.obs.image, plan.rollout, plan.score,
+                                                   chosen=int(np.argmin(plan.score.total))))
             t0 = time.perf_counter()
-            r = run_episode(env, agent, seed=args.seed)
+            r = run_episode(env, agent, seed=args.seed, viz=viz, on_step=on_step)
             row = dict(condition=cond, room=room, success=r.success, collided=r.collided,
                        timeout=not (r.reached or r.collided), sim_seconds=r.time_s, final_goal_dist=r.final_goal_dist,
                        emergency_stops=r.n_emergency_stops, wall_seconds=time.perf_counter() - t0)
