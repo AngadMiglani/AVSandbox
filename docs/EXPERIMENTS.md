@@ -38,7 +38,16 @@ know, so no result so far could show whether imagining in pixels helps.
 
 **Run:** `python scripts/camera_only.py` (laptop, first four conditions); `--conditions camera_cosmos` on the cluster.
 
-**Result:** pending.
+**First run (2026-12-01), discarded as confounded:** map_oracle 6/6, map_straight 4/6, camera_reactive 2/6 (0
+collisions, 4 timeouts with hundreds of safety stops), camera_imagine_sim 1/6, camera_cosmos (zero-shot) crashed in
+`corner` after 1.5 s. Two problems made the imagination numbers meaningless:
+(1) the conditions used different collision checkers: camera_reactive checked the whole car outline against obstacle
+points from the probe's rays, while the imagination conditions used the probe's *front-only* clearance number per
+frame (blind to the sides and rear). Fixed: `CosmosDynamics(clearance_mode="rays")` (now the default in this script)
+uses the same ray checker and only adds the points seen from the imagined viewpoints.
+(2) object goals pulled the straight-line planner into the object (BUGS #13).
+
+**Result:** pending (re-run with both fixes).
 
 ---
 

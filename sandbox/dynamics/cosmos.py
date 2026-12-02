@@ -33,7 +33,7 @@ from sandbox.dynamics.cosmos_actions import (
     states_to_av_actions,
 )
 from sandbox.env.camera import Camera, CameraParams
-from sandbox.env.car import STATE_DIM
+from sandbox.env.car import STATE_DIM, CarParams
 
 COSMOS_CAMERA = CameraParams(width=832, height=480)  # the AV preset's 480p canvas (sample image 832x480)
 AV_PROMPT = "You are an autonomous vehicle planning system."
@@ -144,9 +144,17 @@ class CosmosDynamics:
     """DynamicsModel that imagines video along each candidate's path. Slow: use 8-16 candidates."""
 
     def __init__(self, backend: VideoBackend, path_model=None, world_scale: float = WORLD_SCALE,
-                 cam: CameraParams = COSMOS_CAMERA, probe=None, sim_dt: float = 0.05, seed: int = 0):
-        self.backend, self.path_model = backend, path_model or BicycleDynamics()
+                 cam: CameraParams = COSMOS_CAMERA, probe=None, sim_dt: float = 0.05, seed: int = 0,
+                 clearance_mode: str = "probe", car: CarParams | None = None):
+        """clearance_mode: how the probe turns frames into extras['clearance'].
+        "probe": the probe's front-of-car clearance on each imagined frame (default).
+        "rays": the probe's 9 rays on the current frame and on every imagined frame, placed at the camera pose each
+        frame was imagined from, then the car's whole disc cover checked against those points along the path. The
+        same checker as ReactiveProbeDynamics, so imagination only adds viewpoints (EXPERIMENTS #9)."""
+        self.car = car or CarParams()
+        self.backend, self.path_model = backend, path_model or BicycleDynamics(self.car)
         self.world_scale, self.cam, self.probe, self.sim_dt, self.seed = world_scale, cam, probe, sim_dt, seed
+        self.clearance_mode = clearance_mode
 
     def set_room(self, room):
         if hasattr(self.backend, "set_room"):
@@ -168,6 +176,21 @@ class CosmosDynamics:
         stride = int(round(1.0 / (self.backend.fps * self.sim_dt)))
         extras = dict(av_actions=av, video_fps=self.backend.fps, gen_seconds=time.perf_counter() - t0,
                       frame_steps=np.arange(k) * stride + stride - 1)  # sim step index each frame shows
-        if self.probe is not None:
+        if self.probe is not None and self.clearance_mode == "rays":
+            extras["clearance"], extras["front_clearance"] = self._ray_clearance(obs, path, frames, extras)
+        elif self.probe is not None:
             extras["clearance"] = self.probe(frames)
         return Rollout(states=path, frames=frames, extras=extras)
+
+    def _ray_clearance(self, obs: Observation, path: np.ndarray, frames: np.ndarray, extras: dict):
+        from sandbox.dynamics.reactive import current_points, disc_clearance, ray_points
+        from sandbox.probe import N_RAYS
+
+        out = self.probe.outputs(frames)  # (N, K, N_RAYS + 1)
+        steps = extras["frame_steps"]
+        now = current_points(self.probe, obs, self.cam)
+        clear = np.empty(out.shape[:2])
+        for n in range(len(path)):
+            seen = [now] + [ray_points(out[n, j, :N_RAYS], path[n, steps[j]], self.cam) for j in range(len(steps))]
+            clear[n] = disc_clearance(path[n, steps], np.concatenate(seen), self.car)
+        return clear, out[..., N_RAYS]

@@ -105,3 +105,44 @@ def test_reactive_model_sees_only_what_is_in_front_now():
     assert c[0].min() < 0.0 < c[1].min()  # driving straight reaches the wall; turning left misses it
     empty = ReactiveProbeDynamics(FakeProbe()).predict(obs_at(), straight_and_left())
     assert np.all(empty.extras["clearance"] == CLEAR_MAX)  # nothing seen = nothing known
+
+
+def test_object_goal_stops_short_instead_of_driving_into_the_object():
+    # BUGS #13: an object goal gives only the object's center; driving onto it must not look better than stopping
+    car = CarParams()
+    sc = Scorer(NoMapRoom([3.0, 0.0]), car, CAMERA_ONLY)
+    gd = lambda x: sc.score(Rollout(  # noqa: E731
+        states=np.tile([[[x - 0.13, 0.0, 0.0, 0.0, 0.0]]], (1, 4, 1)), frames=None,
+        extras=dict(clearance=np.full((1, 2), 0.4), frame_steps=np.array([1, 3]))),
+        np.zeros((1, 4, 2)), Goal("red_backpack")).goal_dist[0, -1]
+    assert gd(3.0) == 0.0 and gd(3.0 - 0.3) == 0.0  # anywhere inside the stand-off is "there"
+    assert gd(3.0 - 1.0) == pytest.approx(1.0 - (car.length / 2 + CAMERA_ONLY.goal_standoff_m))
+
+
+class OnesBackend:
+    """Imagined frames are all ones; the current camera frame is all zeros."""
+    fps = 10
+
+    def generate(self, image, av_actions, seed=0):
+        return np.ones((len(av_actions) + 1, 96, 160, 3), np.uint8)
+
+
+class SeesOnlyInImagination(FakeProbe):
+    def outputs(self, frames):
+        f = np.asarray(frames)
+        out = np.empty(f.shape[:-3] + (N_RAYS + 1,))
+        out[...] = np.append(np.full(N_RAYS, RAY_RANGE), 0.5)
+        imagined = f.reshape(f.shape[:-3] + (-1,)).max(axis=-1) > 0
+        out[imagined, N_RAYS // 2] = 0.6  # a wall 0.6 m ahead of every *imagined* viewpoint
+        return out
+
+
+def test_imagination_with_rays_adds_what_the_imagined_views_see():
+    from sandbox.dynamics.cosmos import CosmosDynamics
+
+    probe, acts = SeesOnlyInImagination(), straight_and_left()
+    now_only = ReactiveProbeDynamics(probe).predict(obs_at(), acts).extras["clearance"]
+    imagined = CosmosDynamics(OnesBackend(), probe=probe, clearance_mode="rays").predict(obs_at(), acts)
+    assert np.all(now_only == CLEAR_MAX)  # the current frame shows nothing
+    assert imagined.extras["clearance"].shape == (2, 20)
+    assert imagined.extras["clearance"].min() < CLEAR_MAX  # the imagined frames do

@@ -42,6 +42,9 @@ class ScoreWeights:
     # "euclidean": straight-line distance to the destination point, like a GPS waypoint handed to the car;
     # no floor plan (EXPERIMENTS #9, camera-only driving).
     goal_source: str = "geodesic"
+    # euclidean + an object target (e.g. "near red_backpack"): only the object's center is given, so aim to stop
+    # this assumed object radius + half a car short of it instead of driving into it (BUGS #13)
+    goal_standoff_m: float = 0.25
 
 
 @dataclass
@@ -115,6 +118,8 @@ class Scorer:
         bc = body_centers(S, car)
         if w.goal_source == "euclidean":
             gd = np.linalg.norm(bc - self.room.goal_point(goal), axis=-1)  # the destination's coordinates only
+            if isinstance(goal.target, str):
+                gd = np.maximum(gd - (car.length / 2 + w.goal_standoff_m), 0.0)
         else:
             gd = self.field(goal)(bc)  # (N, H)
         goal_cost = w.goal_terminal * gd[:, -1] + w.goal_running * gd.mean(axis=1)

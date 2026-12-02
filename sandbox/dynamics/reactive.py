@@ -6,8 +6,9 @@ obstacle points in front of the car, and each candidate's clearance along its pa
 disc cover to those points. Nothing outside the 90° view, behind an obstacle, or between rays is known (it counts
 as free), and nothing is imagined. No map.
 
-Same output as CosmosDynamics + probe (`extras['clearance']` at `extras['frame_steps']`), so the scorer's
-collision_source="probe" treats both the same way and the comparison is only "now" vs "imagined".
+The same two functions (`ray_points`, `disc_clearance`) turn a video model's imagined frames into clearance when
+CosmosDynamics runs with clearance_mode="rays": imagination then only adds the points seen from the imagined
+viewpoints, so "now" vs "imagined" is the only difference between the two (EXPERIMENTS #9, first run confounded).
 """
 
 from __future__ import annotations
@@ -19,37 +20,56 @@ from sandbox.dynamics.bicycle import BicycleDynamics
 from sandbox.env.camera import CameraParams
 from sandbox.env.car import IH, IX, IY, CarParams, car_discs
 
+HIT_FRACTION = 0.97  # a ray reading below this fraction of its range is a hit, not "nothing in range"
+
+
+def ray_points(rays: np.ndarray, state: np.ndarray, cam: CameraParams) -> np.ndarray:
+    """Probe ray distances (N_RAYS,) seen from the camera of a car at `state` -> (M, 2) world hit points."""
+    from sandbox.probe import RAY_RANGE
+
+    rays = np.asarray(rays, dtype=float)
+    h = state[IH]
+    origin = np.array([state[IX], state[IY]]) + cam.mount_forward * np.array([np.cos(h), np.sin(h)])
+    half = np.radians(cam.hfov_deg) / 2
+    ang = h + np.linspace(half, -half, len(rays))  # left to right, as the probe was trained
+    pts = origin + rays[:, None] * np.stack([np.cos(ang), np.sin(ang)], 1)
+    return pts[rays < HIT_FRACTION * RAY_RANGE]
+
+
+def disc_clearance(states: np.ndarray, points: np.ndarray, car: CarParams) -> np.ndarray:
+    """(..., STATE_DIM) states -> (...) clearance of the car's disc cover to the points, clipped like the probe."""
+    from sandbox.probe import CLEAR_MAX, CLEAR_MIN
+
+    if len(points) == 0:
+        return np.full(states.shape[:-1], CLEAR_MAX)
+    centers, r = car_discs(states, car)  # (..., K, 2)
+    d = np.linalg.norm(centers[..., None, :] - points, axis=-1).min(axis=-1) - r  # (..., K)
+    return np.clip(d.min(axis=-1), CLEAR_MIN, CLEAR_MAX)
+
+
+def current_points(probe, obs: Observation, cam: CameraParams) -> np.ndarray:
+    from sandbox.probe import N_RAYS
+
+    rays = probe.outputs(np.asarray(obs.image)[None, None])[0, 0, :N_RAYS]
+    return ray_points(rays, obs.state.to_array(), cam)
+
 
 class ReactiveProbeDynamics:
     def __init__(self, probe, car: CarParams | None = None, path_model=None, cam: CameraParams | None = None,
-                 fps: int = 10, sim_dt: float = 0.05, hit_fraction: float = 0.97):
-        from sandbox.probe import CLEAR_MAX, CLEAR_MIN, N_RAYS, RAY_RANGE, RENDER
+                 fps: int = 10, sim_dt: float = 0.05):
+        from sandbox.probe import RENDER
 
         self.probe, self.car = probe, car or CarParams()
         self.path_model = path_model or BicycleDynamics(self.car)
         self.cam = cam or RENDER
         self.stride = int(round(1.0 / (fps * sim_dt)))
-        self.n_rays, self.ray_range, self.hit_range = N_RAYS, RAY_RANGE, hit_fraction * RAY_RANGE
-        self.clear_min, self.clear_max = CLEAR_MIN, CLEAR_MAX
 
     def obstacle_points(self, obs: Observation) -> np.ndarray:
         """(M, 2) world points where the probe's rays on the current frame hit something within range."""
-        rays = self.probe.outputs(np.asarray(obs.image)[None, None])[0, 0, :self.n_rays]
-        s = obs.state.to_array()
-        h = s[IH]
-        origin = np.array([s[IX], s[IY]]) + self.cam.mount_forward * np.array([np.cos(h), np.sin(h)])
-        half = np.radians(self.cam.hfov_deg) / 2
-        ang = h + np.linspace(half, -half, self.n_rays)  # left to right, as the probe was trained
-        pts = origin + rays[:, None] * np.stack([np.cos(ang), np.sin(ang)], 1)
-        return pts[rays < self.hit_range]
+        return current_points(self.probe, obs, self.cam)
 
     def clearance(self, states: np.ndarray, points: np.ndarray) -> np.ndarray:
-        """(..., STATE_DIM) states -> (...) disc-cover clearance to the obstacle points, clipped like the probe."""
-        if len(points) == 0:
-            return np.full(states.shape[:-1], self.clear_max)
-        centers, r = car_discs(states, self.car)  # (..., K, 2)
-        d = np.linalg.norm(centers[..., None, :] - points, axis=-1).min(axis=-1) - r  # (..., K)
-        return np.clip(d.min(axis=-1), self.clear_min, self.clear_max)
+        return disc_clearance(states, points, self.car)
 
     def predict(self, obs: Observation, actions: np.ndarray) -> Rollout:
         if obs.state is None or obs.image is None:

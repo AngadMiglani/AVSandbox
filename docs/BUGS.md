@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 13 | 2026-12-01 | planner / camera-only | Straight-line goal drove the car into the goal object | (this commit) |
 | 12 | 2026-12-01 | cluster / NuRec | Renderer container pull OOM-killed; uv builds fail on NFS home too | `6eff166` |
 | 11 | 2026-12-01 | cluster / fine-tuning | 10k-step fine-tune crashed at step 1000 (LR schedule ran out) | `0180cb7` |
 | 10 | 2026-12-01 | cluster / fine-tuning | Fine-tune smoke test segfaulted in NCCL before step 1 | `f9da10d` |
@@ -20,6 +21,27 @@ Add an entry for every fix. Template at the bottom.
 | 3 | 2026-11-30 | viz | `run_manual.py` crashes: Rerun viewer not found | `86cbe83` |
 | 2 | 2026-11-30 | env / camera | Overflow warning from shading columns where the ray hits nothing | `fd192f5` |
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
+
+---
+
+## 13. Straight-line goal drove the car into the goal object
+
+**Seen:** EXPERIMENTS #9 first run, `camera_imagine_sim` in `living_room`: the car collided 0.02 m from the goal.
+The goal there is an object ("near red_backpack").
+
+**Cause:** `goal_source="euclidean"` (new, camera-only) measured the distance to the goal object's *center*.
+The geodesic field (the map planner) seeds the goal region around the object's surface; the straight-line cost
+has its minimum inside the object, so the best-scoring plan drives into it.
+
+**Fix:** for object targets the straight-line distance is reduced by half a car length + an assumed object radius
+(`ScoreWeights.goal_standoff_m = 0.25`) and clipped at 0: anywhere within that stand-off counts as "there". Point
+targets are unchanged.
+
+**Verified:** re-run of EXPERIMENTS #9 (see its result).
+
+**Regression test:** `tests/test_camera_only.py::test_object_goal_stops_short_instead_of_driving_into_the_object`.
+
+**Lesson:** a new goal cost needs the same "where is the goal satisfied" rule as the env's success check.
 
 ---
 
