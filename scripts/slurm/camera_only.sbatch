@@ -2,6 +2,8 @@
 # EXPERIMENTS #9: camera-only driving with Cosmos imagining each candidate's future (one 96 GB GPU).
 # Usage: sbatch scripts/slurm/camera_only.sbatch                      all rooms in one job
 #        sbatch --array=0-5 scripts/slurm/camera_only.sbatch         one room per GPU, in parallel (~6x faster)
+#        sbatch --array=0-5 --gres=gpu:a5000:1 scripts/slurm/camera_only.sbatch   on 24 GB A5000s (Edge needs ~12 GB;
+#        not "any GPU": some nodes mix in P100s, which lack bf16)
 #        CONDITIONS="camera_cosmos camera_reactive" ARGS="--rooms corridor doorway" sbatch scripts/slurm/camera_only.sbatch
 #SBATCH --job-name=rc-camera-only
 #SBATCH --partition=compsci-gpu
