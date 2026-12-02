@@ -98,6 +98,10 @@ uses the same ray checker and only adds the points seen from the imagined viewpo
   obstacle out of view still counts as free.
 - Without the floor plan, dead_end stays unsolved by every camera condition (it needs memory or exploration), and
   doorway too (3 m from the goal, no thrashing, just never finds the door).
+- Video of the living-room run (camera + perfect imagination, reaches the backpack in 27.7 s, no map):
+  `media/camera_only_imagination_living_room.mp4` (left: map for display only, with candidate plans; right: the
+  camera and the imagined futures). Re-make: `python scripts/camera_only.py --conditions camera_imagine_sim
+  --rooms living_room --video`.
 - 6 rooms, one seed each: suggestive, not conclusive (a one-room difference). Next: the same comparison on ~50 seeded
   random tasks (CPU array on the cluster), and camera_cosmos (cluster GPU, running) to see where Cosmos falls between
   reactive and perfect imagination.
