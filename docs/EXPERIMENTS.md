@@ -34,7 +34,18 @@ no AV policy). Then two conditions for `scripts/camera_only.py`:
 **Run:** step 1, zero-shot sanity check on a sandbox frame and a NuRec street frame, 3 prompts x 2 seeds:
 `sbatch scripts/slurm/cosmos_policy_smoke.sbatch` -> `outputs/cosmos/policy_smoke/` (paths plot, GIFs, timings).
 
-**Result:** pending.
+**Result, step 1 (2026-12-01, Cosmos3-Nano, zero-shot, 4 s chunks, 30 steps, guidance 1.0):**
+- Speed / memory: 13 s per 4-second chunk (motion + video), peak 35 GiB on one RTX PRO 6000.
+- Real street (NuRec frame at the RC mount, x10): very realistic video, driving under the overpass and through the
+  intersection; it goes straight 37-46 m in 4 s (~10 m/s, a normal car speed) and stays within 0.5 m of its lane.
+  But **the instruction is ignored**: "left", "right" and "straight" give the same path for a given seed (the seed
+  changes more than the prompt).
+- Sandbox corridor: useless zero-shot. Within a second the brown wall turns into an outdoor highway, and the
+  predicted motion runs 30-104 m forward with up to 12 m of sideways drift (the corridor is 1 m wide, 10 m at x10).
+- Takeaway: zero-shot Nano is a plausible "keep driving down the road" policy in real scenes, not a goal-directed
+  one, and not usable in the rooms. Next to try: the cookbook's exact prompts and a guidance scale > 1 (the prompt
+  may need classifier-free guidance to matter), then the propose-and-check loop on the NuRec street, where the goal
+  (a straight-line destination) can pick among seeds even if the prompt can't.
 
 ---
 
