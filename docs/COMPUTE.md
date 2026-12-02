@@ -157,3 +157,6 @@ Rerun, or rely on the GIFs and tables the scripts write.
 - Apptainer is installed (`apptainer pull docker://...` runs Docker images without root); Docker isn't.
 - `scripts/slurm/night.sh` queues all the Phase 5 jobs at once. Run `git pull` *before* it: bash
   reads a script as it runs, so a pull inside it doesn't apply to the run already started.
+- Blender (headless rendering, docs/RENDER.md): `bash scripts/render/install_blender.sh` installs the pinned
+  4.5.17 LTS tarball to `/usr/xtmp/$USER/blender` (no root). Cycles finds the RTX PRO 6000 via OptiX; Eevee runs
+  headless on the GPU through EGL. Jobs: `scripts/slurm/render.sbatch`.
