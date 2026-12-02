@@ -81,7 +81,26 @@ frame (blind to the sides and rear). Fixed: `CosmosDynamics(clearance_mode="rays
 uses the same ray checker and only adds the points seen from the imagined viewpoints.
 (2) object goals pulled the straight-line planner into the object (BUGS #13).
 
-**Result:** pending (re-run with both fixes).
+**Result (re-run with both fixes, 2026-12-01, laptop, 6 config rooms, 40 s limit, same planner settings:
+12 candidates, 2 s horizon, replan every 0.5 s):**
+
+| condition | corner | corridor | dead_end | doorway | hallway | living_room | success | collisions | safety stops (total) |
+|---|---|---|---|---|---|---|---|---|---|
+| map_oracle | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 6/6 | 0 | 0 |
+| map_straight | ✓ | ✓ | stuck | ✓ | stuck | ✓ | 4/6 | 0 | 0 |
+| camera_reactive (no imagination) | ✓ | ✓ | stuck | stuck | stuck | stuck | 2/6 | 0 | 1,394 |
+| camera_imagine_sim (perfect imagination) | ✓ | ✓ | stuck | stuck | **crash** | ✓ | 3/6 | 1 | 8 |
+
+- Imagination got through the living room, where reacting stalled (653 safety stops), and drove far more smoothly
+  overall (8 safety stops vs 1,394): it sees the obstacle it will meet *after* turning, so it stops planning into
+  things and braking.
+- It also crashed once (hallway_rooms, 26 s): the checker only knows what the imagined views show, so a side or rear
+  obstacle out of view still counts as free.
+- Without the floor plan, dead_end stays unsolved by every camera condition (it needs memory or exploration), and
+  doorway too (3 m from the goal, no thrashing, just never finds the door).
+- 6 rooms, one seed each: suggestive, not conclusive (a one-room difference). Next: the same comparison on ~50 seeded
+  random tasks (CPU array on the cluster), and camera_cosmos (cluster GPU, running) to see where Cosmos falls between
+  reactive and perfect imagination.
 
 ---
 
