@@ -1,4 +1,4 @@
-"""Scores imagined futures. Sees only a Goal and a Rollout (plus the map), never language or motors.
+"""Scores imagined futures. Sees only a Goal and a Rollout (plus the map, unless camera-only), never language or motors.
 
 Every term is returned separately so the visualizer can show *why* a plan won.
 """
@@ -35,9 +35,13 @@ class ScoreWeights:
     stop_radius: float = 0.6  # m
     # Where collisions come from. "map": the car's disc cover vs. the room SDF (default). "probe": a video
     # model's per-frame clearance (rollout.extras["clearance"], e.g. from sandbox/probe.py) -- no map
-    # needed for safety. "both": either one flags a hit. Goal progress always uses the map.
+    # needed for safety. "both": either one flags a hit.
     collision_source: str = "map"
     probe_hit_m: float = 0.02  # probe clearance below this = collision
+    # Goal progress. "geodesic": shortest drivable route on the floor plan (default; uses the map).
+    # "euclidean": straight-line distance to the destination point, like a GPS waypoint handed to the car;
+    # no floor plan (EXPERIMENTS #9, camera-only driving).
+    goal_source: str = "geodesic"
 
 
 @dataclass
@@ -78,18 +82,19 @@ class Scorer:
         S = rollout.states  # (N, H, D)
         N, H, _ = S.shape
 
-        # --- collisions + proximity from the disc cover vs. the SDF
-        centers, radius = car_discs(S, car)  # (N, H, K, 2)
-        clearance = self.room.sdf(centers) - radius  # (N, H, K)
-        # If noise already pushed the car inside the (conservative) disc margin, only count
-        # futures that go deeper as collisions; otherwise every candidate "collides" at step 0,
-        # all plans score the same, and the car can't choose the way out.
-        threshold = 0.0
-        if start_state is not None:
-            threshold = min(0.0, float(self.clearance(start_state)) - 1e-3)
-        hit = (clearance < threshold).any(axis=-1)  # (N, H)
-        intrusion = np.clip(w.proximity_margin - clearance, 0, None)
-        proximity = w.proximity * (intrusion**2).sum(axis=(1, 2)) / H
+        # --- collisions + proximity from the disc cover vs. the SDF (skipped entirely without a map)
+        if w.collision_source != "probe":
+            centers, radius = car_discs(S, car)  # (N, H, K, 2)
+            clearance = self.room.sdf(centers) - radius  # (N, H, K)
+            # If noise already pushed the car inside the (conservative) disc margin, only count
+            # futures that go deeper as collisions; otherwise every candidate "collides" at step 0,
+            # all plans score the same, and the car can't choose the way out.
+            threshold = 0.0
+            if start_state is not None:
+                threshold = min(0.0, float(self.clearance(start_state)) - 1e-3)
+            hit = (clearance < threshold).any(axis=-1)  # (N, H)
+            intrusion = np.clip(w.proximity_margin - clearance, 0, None)
+            proximity = w.proximity * (intrusion**2).sum(axis=(1, 2)) / H
         if w.collision_source != "map":
             if "clearance" not in rollout.extras:
                 raise ValueError("collision_source needs rollout.extras['clearance'] (a video model with a probe)")
@@ -106,9 +111,12 @@ class Scorer:
         first = np.where(collides, hit.argmax(axis=1), H)
         collision = w.collision * collides * (1.0 + (H - first) / H)
 
-        # --- goal progress (geodesic distance at the body center)
+        # --- goal progress at the body center: geodesic (floor plan) or straight-line (destination point only)
         bc = body_centers(S, car)
-        gd = self.field(goal)(bc)  # (N, H)
+        if w.goal_source == "euclidean":
+            gd = np.linalg.norm(bc - self.room.goal_point(goal), axis=-1)  # the destination's coordinates only
+        else:
+            gd = self.field(goal)(bc)  # (N, H)
         goal_cost = w.goal_terminal * gd[:, -1] + w.goal_running * gd.mean(axis=1)
 
         # --- heading alignment: only for relations that care which way the car points
@@ -116,7 +124,8 @@ class Scorer:
         if goal.relation == "facing":
             tgt = self.room.goal_point(goal)
             bearing = np.arctan2(tgt[1] - bc[..., 1], tgt[0] - bc[..., 0])
-            near = np.clip(1.0 - goal_distance_points(bc, goal, self.room, car) / 1.0, 0, 1)
+            dist = gd if w.goal_source == "euclidean" else goal_distance_points(bc, goal, self.room, car)
+            near = np.clip(1.0 - dist / 1.0, 0, 1)
             heading = w.heading * (near * (1 - np.cos(bearing - S[..., IH]))).mean(axis=1)
 
         # --- smoothness of the commands (including the jump from the last executed action)

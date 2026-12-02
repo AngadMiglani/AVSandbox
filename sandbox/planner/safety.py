@@ -21,11 +21,17 @@ class SafetyConfig:
     max_steer_delta: float = 0.5  # per step, in normalized command units
     lookahead_steps: int = 3
     margin: float = 0.0  # extra clearance (m) required by the emergency check
+    # "map": predict the next few steps and check them against the room (default). "probe": no map; brake
+    # when the clearance probe on the *current* camera frame says the front is within probe_stop_m of
+    # something (a bumper-sensor-like check; EXPERIMENTS #9).
+    clearance_source: str = "map"
+    probe_stop_m: float = 0.05
 
 
 class SafetyFilter:
-    def __init__(self, room: Room, car: CarParams, model: DynamicsModel, config: SafetyConfig | None = None):
-        self.room, self.car, self.model = room, car, model
+    def __init__(self, room: Room, car: CarParams, model: DynamicsModel, config: SafetyConfig | None = None,
+                 probe=None):
+        self.room, self.car, self.model, self.probe = room, car, model, probe
         self.cfg = config or SafetyConfig()
         self.prev = np.zeros(2)
 
@@ -53,7 +59,15 @@ class SafetyFilter:
         d = self.cfg.max_steer_delta
         a[0] = np.clip(a[0], self.prev[0] - d, self.prev[0] + d)
         info = {"clamped": not np.allclose(a, action), "emergency_stop": False}
-        if obs.state is not None and self._collides_soon(obs, a, pending):
+        if self.cfg.clearance_source == "probe":
+            if self.probe is None or obs.image is None:
+                raise ValueError("clearance_source='probe' needs a probe and a camera image")
+            front = float(self.probe(np.asarray(obs.image)[None, None])[0, 0])
+            info["probe_clearance"] = front
+            if a[1] > 0 and front < self.cfg.probe_stop_m:  # only forward motion; the camera can't see behind
+                a = np.array([a[0], 0.0])
+                info["emergency_stop"] = True
+        elif obs.state is not None and self._collides_soon(obs, a, pending):
             a = np.array([a[0], 0.0])
             info["emergency_stop"] = True
         self.prev = a

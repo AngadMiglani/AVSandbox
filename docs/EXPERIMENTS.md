@@ -15,6 +15,33 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 ---
 
+## 9. Camera-only driving: no floor plan, Cosmos imagines each candidate's future
+
+**Proposed by:** the user (2026-12-01), on learning that every planner so far used the room map: "we need to do
+camera plus Cosmos imagining futures based on actions ... the map would be redundant because a self-driving car
+doesn't have access to floor plans."
+
+**Problem it targets:** MPPI's 100% used the exact room geometry for collisions and the floor plan's drivable
+route for the goal, plus a perfect state. Cosmos's imagined video could not add anything the map didn't already
+know, so no result so far could show whether imagining in pixels helps.
+
+**Change (all options; defaults unchanged, `evaluate.py` still 100% / 100%):**
+- `ScoreWeights(goal_source="euclidean")`: straight-line distance to the destination point (a GPS-like waypoint),
+  no floor plan; with `collision_source="probe"` the scorer never touches the room.
+- `SafetyConfig(clearance_source="probe")` + `Agent(safety_probe=...)`: brake forward motion when the probe on the
+  *current* camera frame says the front is < 5 cm from something.
+- `sandbox/dynamics/reactive.py`: camera, no imagination (paths checked against the obstacles the probe sees now).
+- `scripts/camera_only.py`: same rooms and planner for map_oracle / map_straight / camera_reactive /
+  camera_imagine_sim (perfect video model) / camera_cosmos. Tests: `tests/test_camera_only.py` (a room that fails if
+  the map is touched).
+- Still given to the car: its exact state (odometry is perfect for now) and the destination's coordinates.
+
+**Run:** `python scripts/camera_only.py` (laptop, first four conditions); `--conditions camera_cosmos` on the cluster.
+
+**Result:** pending.
+
+---
+
 ## 8. Train the virtual RC car to drive a real NuRec street (imitation + recovery views)
 
 **Proposed by:** the user (2026-12-01): "can we train a virtual RC car"; chose imitation with recovery
