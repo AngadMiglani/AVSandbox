@@ -6,12 +6,37 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` (planned) | planned |
 | 6 | 2026-12-01 | Collisions from a camera-frame probe instead of the map (video MPC) | `run_cosmos_mpc.py --collision probe` | measured (sim stand-in): 2/3 rooms, doorway stuck; 0 crashes |
 | 5 | 2026-12-01 | Cosmos AV actions: scale translations x10 (1/10-scale car looks like a full-size car) | `cosmos_zero_shot.py --world-scale` | pending (cluster zero-shot) |
 | 4 | 2026-11-30 | PPO gets the map's which-way hint (geodesic gradient) | `train_ppo.py --nav-hint` | measured: 82% (best PPO) |
 | 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | measured: 52% -> 76%, timeouts 28% -> 4% |
 | 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | measured: 52% -> 64%, doorway 9 -> 20 of 31 |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
+
+---
+
+## 11. Find the goal object with the camera, map as you go, explore the unknown (no goal coordinates, no GPS)
+
+**Proposed by:** the user (2026-12-05): "we cannot hand it GPS waypoint. It needs to understand object. Im thinking
+maybe add a Yolo Model to it" and "use the camera to create a map of where it is, and what is left undefined in the
+map, and go towards that."
+
+**Problem it targets:** in #9 the camera-only car still gets two things for free: the goal's (x, y) coordinates
+(straight-line goal cost) and its own true position from the sim. A real car told "go to the red backpack" has
+neither.
+
+**Change (planned, as options; #9's coordinate goal stays the baseline):**
+- Goal = an object name. A detector on the camera (and on Cosmos's imagined frames) says where the object is in the
+  image; plans are scored on whether the object gets closer / bigger / centered in the imagined future.
+- Own position from the car's own sensors only (wheel speed + steering dead reckoning, with noise), not the sim.
+- A map the car builds itself: free / occupied / unknown cells from what the camera has seen (probe rays or a depth
+  model), placed with the dead-reckoned pose.
+- When the object is not in view: drive toward the nearest frontier (edge between known-free and unknown space).
+- Then the same in NuRec real scenes, where a detector trained on real images makes sense.
+
+**Run:** TBD.
+**Result:** TBD.
 
 ---
 
