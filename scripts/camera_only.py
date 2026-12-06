@@ -51,6 +51,7 @@ class DriveRecorder:
         self.env, self.car, self.title = env, car, title
         self.top = TopDownRenderer(env.room, px_per_m=80)
         self.frames, self.paths, self.dream = [], [], None
+        self.agent = None  # set to an ObjectSeekingAgent to also draw the car's own map
 
     def on_step(self, env, action, plan, sinfo, info):
         from PIL import Image, ImageDraw
@@ -67,8 +68,13 @@ class DriveRecorder:
         top = Image.fromarray(self.top.render(env.car.state, self.car, trail=np.array(env.trail),
                                               goal=env.goal_point(), paths=self.paths))
         canvas = Image.new("RGB", (1280, 720), (255, 255, 255))
-        top.thumbnail((640, 690))
+        own = getattr(self.agent, "grid", None) is not None
+        top.thumbnail((640, 340) if own else (640, 690))
         canvas.paste(top, (0, 30))
+        if own:
+            from sandbox.viz.ownmap import render_own_map
+
+            canvas.paste(Image.fromarray(render_own_map(self.agent)), (0, 376))
         cam = Image.fromarray(env.observation().image).resize((624, 360))
         canvas.paste(cam, (648, 30))
         if self.dream is not None:
@@ -80,8 +86,8 @@ class DriveRecorder:
         d.text((648, 18), "camera (what the car sees)", fill=(80, 80, 80))
         if self.dream is not None:
             d.text((648, 392 - 10), "imagined futures of the candidate plans (chosen in green)", fill=(80, 80, 80))
-        d.text((8, 704), "map for display only: candidate plans green = OK, red = predicted crash, blue = chosen",
-               fill=(80, 80, 80))
+        d.text((8, 18 if own else 704), "true map, for you only: candidate plans green = OK, red = predicted crash, "
+               "blue = chosen", fill=(80, 80, 80))
         self.frames.append(np.asarray(canvas))
 
     def save(self, path: Path, outcome: str) -> Path:
@@ -205,6 +211,7 @@ def main():
                 recorder = DriveRecorder(env, car, f"{cond} in {room}: the car sees only the camera "
                                                    "(the map is for display)")
                 on_step = recorder.on_step
+                recorder.agent = agent
             if args.rerun:
                 from sandbox.viz.dream import dream_mosaic
                 from sandbox.viz.rerun_viz import RerunViz
