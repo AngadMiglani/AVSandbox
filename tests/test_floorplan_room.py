@@ -98,3 +98,48 @@ def test_pose_grid_and_nearest_pose():
     assert ok[int(1.0 / 0.1), int(1.0 / 0.1)].all()  # open floor: every heading free
     assert nearest_pose(xs, ys, hs, (1.02, 0.98, np.radians(355))) == (10, 9, 0)  # 355 deg wraps to the 0 deg bin
     assert nearest_pose(xs, ys, hs, (-5.0, 99.0, np.radians(-90))) == (0, len(ys) - 1, 18)  # clamped; -90 = 270 deg
+
+
+def test_goal_object_is_a_named_solid_on_the_real_object():
+    from sandbox.env.car import CarParams
+    from sandbox.goals.geometry import goal_distance
+    from sandbox.goals.schema import Goal
+    from sandbox.render.floorplan_room import add_goal_object
+
+    base = room_from_grid(synthetic(), 0.05, world_offset=(-1.0, 2.0))
+    # the table (room frame x 2.0-2.5, y 1.5-2.0) named as the goal, given in scene coordinates
+    room = add_goal_object(base, "goal_table", (1.0, 3.5), (1.5, 4.0))
+    o = room.object("goal_table")
+    assert o.center == pytest.approx((2.25, 1.75)) and not o.is_wall
+    assert (room.blocked == base.blocked).all()  # the referee's grid is unchanged
+    s_far = np.array([0.8, 1.75, 0.0, 0.0, 0.0])
+    s_near = np.array([1.5, 1.75, 0.0, 0.0, 0.0])
+    g = Goal("goal_table", relation="near", tolerance_m=0.3)
+    car = CarParams()
+    assert goal_distance(s_near, g, room, car) < goal_distance(s_far, g, room, car)
+
+
+def test_prerendered_camera_returns_the_nearest_rendered_frame(tmp_path):
+    from PIL import Image
+
+    from sandbox.render.batch import frame_name
+    from sandbox.render.prerendered import PrerenderedCamera
+
+    room = room_from_grid(synthetic(), 0.05)
+    xs, ys, hs, ok = pose_grid(room, 0.25, 90.0)
+    index = np.full(ok.shape, -1, np.int32)
+    ijk = np.argwhere(ok)
+    index[tuple(ijk.T)] = np.arange(len(ijk))
+    (tmp_path / "frames").mkdir()
+    for f in range(len(ijk)):  # frame f is a solid image whose red channel encodes f
+        Image.fromarray(np.full((4, 6, 3), [f % 256, f // 256, 7], np.uint8)).save(tmp_path / "frames" / frame_name(f))
+    np.savez(tmp_path / "grid_index.npz", xs=xs, ys=ys, hs=hs, index=index)
+    cam = PrerenderedCamera(tmp_path)
+    i, j, k = ijk[5]
+    img = cam.render(np.array([xs[i] + 0.05, ys[j] - 0.05, hs[k] + 0.2, 0, 0]))  # near grid pose (i, j, k)
+    assert img[0, 0, 0] == 5 and cam.misses == 0
+    table = np.array([2.25, 1.75, 0.0, 0, 0])  # inside the table: never rendered -> a nearby rendered pose
+    f = cam.lookup(table)
+    assert f >= 0 and cam.misses == 1
+    fi, fj, _ = ijk[f]
+    assert abs(xs[fi] - 2.25) < 1.0 and abs(ys[fj] - 1.75) < 1.0

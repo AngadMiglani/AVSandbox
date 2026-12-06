@@ -15,6 +15,8 @@ Checked 2026-12-05.
 | **3D-FRONT / 3D-FUTURE** (Alibaba) | 18k furnished rooms, 13k textured furniture models | terms on the application page (the Tianchi pages are rendered by JavaScript, so the license text couldn't be read automatically) | **application form** on Alibaba Tianchi; approval by email | not downloaded |
 
 Notes:
+- Dataset v3 (`ft_data_v3`, 2026-12-06) uses Infinigen rooms only (18 generated, 12 used); nothing gated was
+  downloaded, so the licensing above is unchanged.
 - Infinigen scenes are generated locally from code (BSD-3-Clause), so there are no third-party asset terms for the
   rooms themselves. `bpy` (Blender as a Python module) is GPL; we only run it, we don't redistribute it.
 - CC BY-NC (HSSD) allows research use with attribution, not commercial use. Renders or clips made from HSSD would

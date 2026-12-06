@@ -6,7 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
-| 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | step 2 done: batch prerender 0.87 s/frame (A5000), v3 pilot 100 clips in ft_data format (41 MB/clip) |
+| 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | v3 stage 1 done: 10 rooms x 100 clips -> ft_data_v3 (1,000 clips, 27 GB, 35 A5000-h); 2 held-out rooms ready |
 | 12 | 2026-12-05 | Dataset v2: Cosmos fine-tuning clips with crashes, near-misses, recovery, looking around (not expert-only) | `make_clips.py --v2 [--mix ...]` | built, not yet trained |
 | 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` | v1 (sim, no imagination, color detector): 3/6, 0 crashes |
 | 6 | 2026-12-01 | Collisions from a camera-frame probe instead of the map (video MPC) | `run_cosmos_mpc.py --collision probe` | measured (sim stand-in): 2/3 rooms, doorway stuck; 0 crashes |
@@ -62,6 +62,14 @@ commands and tables in `docs/RENDER.md` (step 2).
 bath x 8 seeds, 100 clips each): 244k frames = **~59 A5000-hours** (~15 h on 4 A5000s), ~164 GB of `ft_data` (keep
 it, delete `frames/` and `clips/` after prep). Start with 10 rooms x 100 clips (~15 A5000-hours) and fine-tune on it
 next to v2 before scaling; hold out 2-3 rooms for driving tests (10 cm x 15 deg grid, ~6 A5000-hours each).
+
+**Dataset v3, stage 1 (2026-12-06). Done.** (table and commands in `docs/RENDER.md`)
+- 18 candidate Infinigen rooms -> 10 training rooms (3 living, 3 bedroom, 3 dining, 1 kitchen) + 2 held out
+  (`livingroom_rand_3`, `bedroom_rand_2`). Bathrooms and 2 kitchens dropped: too small, or no free-standing object for
+  the near-miss source.
+- 100 v2-mix clips per training room (seeds 80000+), 28-40% with contact per room; 61,000 frames in 35.1 A5000-hours
+  (2.3x the estimate: 1.3-2.6 s/frame in these rooms); `ft_data_v3` = 1,000 clips, 27 GB, v1/v2 format.
+- Next: driving grids + `PrerenderedCamera` for the held-out rooms; a probe trained on realistic frames.
 
 ---
 

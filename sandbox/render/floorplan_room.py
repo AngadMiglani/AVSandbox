@@ -112,3 +112,16 @@ def load_floorplan_room(path: str | Path, name: str | None = None) -> FloorplanR
     blocked = d["occupied"] | ~d["inside"]
     return room_from_grid(blocked, float(res), name or Path(path).parent.parent.name, (float(x0), float(y0)),
                           float(d["floor_z"]))
+
+
+def add_goal_object(room: FloorplanRoom, name: str, slab_min_xy, slab_max_xy, world: bool = True) -> FloorplanRoom:
+    """Name a real object of the room as a goal: a `Box` over its footprint in the car's height band (from
+    scripts/render/room_objects.py, Blender-scene coordinates if `world`). Its cells are already blocked in the grid,
+    so the referee is unchanged; the box gives `Goal(name)` a target (goal_distance uses the per-solid sdf)."""
+    lo, hi = np.asarray(slab_min_xy, float), np.asarray(slab_max_xy, float)
+    if world:
+        lo, hi = lo - room.world_offset, hi - room.world_offset
+    goal = Box(name, tuple((lo + hi) / 2), tuple(np.maximum(hi - lo, room.res)), 0.0, "red", 0.5)
+    rebuilt = FloorplanRoom(room.name, room.size, room.walls, list(room.objects) + [goal], room.start, room.goal,
+                            room.wall_height)
+    return rebuilt.set_grid(room.blocked, room.res, room.world_offset, room.floor_z)

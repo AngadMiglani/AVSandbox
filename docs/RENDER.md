@@ -146,3 +146,46 @@ runs unchanged; the env's referee is the `FloorplanRoom`. Living room (20.9 m2),
 **More rooms.** An Infinigen room is ~21 s of CPU to generate (skip its own 6.7 min overview render at scale), the
 floor-plan slice 22 s, the render warm-up ~40 s per job: rooms are almost free; frames are the cost
 (0.87 s x 61 = 53 s of A5000 per 6 s clip). 100 clips per room = 1.5 A5000-hours.
+
+### Dataset v3, stage 1: 10 training rooms + 2 held-out rooms (done 2026-12-06)
+
+```bash
+# 18 candidate rooms on CPU nodes (Infinigen + floor plan; no overview render): 20 s - 5.5 min each, peak 0.5-2 GB
+ROOMS="room_livingroom_rand:1 ... room_bathroom_rand:3" OUT_ROOT=outputs/blender_rooms/v3 sbatch --array=0-17 scripts/slurm/infinigen_room.sbatch
+python scripts/render/v3_manifest.py --root outputs/blender_rooms/v3 --train 10 --heldout 2     # pick rooms -> manifest.json
+bash scripts/render/v3_plan_all.sh outputs/blender_rooms/v3 <python>                           # 100 v2-mix clips per room
+LIST=outputs/blender_rooms/v3/render_list.txt CHUNKS=4 sbatch --array=0-39%4 scripts/slurm/room_render_multi.sbatch
+FT=/usr/xtmp/$USER/outputs_cosmos/ft_data_v3 sbatch --array=0-9 scripts/slurm/v3_finish.sbatch   # pack + sheets + prep
+bash scripts/render/v3_finish.sh outputs/blender_rooms/v3 $FT <python> verify                    # then ... cleanup
+```
+
+- Selection (`manifest.json`): a room is usable if it has >= 3 m2 of floor >= 0.3 m from anything in the car's band
+  **and every v2 source can produce an episode in it**. That second rule removed all 3 bathrooms (2.2 / 2.8 m2 free;
+  bathroom 2 had 3.3 m2 but no near-miss line) and 2 of 3 kitchens (counters along the walls: nothing free-standing
+  to pass). Held out (largest of their type, for driving tests): `livingroom_rand_3` (9.4 m2 free), `bedroom_rand_2`
+  (9.3 m2). Training: 3 living, 3 bedrooms, 3 dining rooms, 1 kitchen. Clip seeds 80000 + 1000 k + (0..99).
+
+| training room | type | free floor | clips | contact | render (A5000-h) | steady s/frame |
+|---|---|---|---|---|---|---|
+| kitchen_rand_2 | kitchen (open plan, 57 m2, 17M triangles) | 16.8 m2 | 100 | 0.36 | 5.16 | 2.3-2.6 (11 min warm-up per job) |
+| diningroom_rand_2 | dining | 12.4 m2 | 100 | 0.28 | 3.54 | 2.0 |
+| bedroom_rand_3 | bedroom | 8.0 m2 | 100 | 0.36 | 3.26 | 1.8-1.9 |
+| livingroom_rand_2 | living | 5.4 m2 | 100 | 0.37 | 3.10 | 1.6-1.7 |
+| diningroom_rand_3 | dining | 5.3 m2 | 100 | 0.40 | 3.05 | 1.7 |
+| diningroom_rand_4 | dining (14M triangles) | 4.9 m2 | 100 | 0.31 | 4.36 | 2.5-2.6 |
+| livingroom_rand_1 | living | 4.7 m2 | 100 | 0.37 | 2.70 | 1.5-1.6 |
+| bedroom_rand_1 | bedroom | 4.5 m2 | 100 | 0.38 | 2.29 | 1.3-1.4 |
+| livingroom_rand_4 | living | 3.8 m2 | 100 | 0.40 | 3.79 | 2.2-2.3 |
+| bedroom_rand_4 | bedroom | 3.7 m2 | 100 | 0.38 | 3.85 | 2.3 |
+
+- Rendering: 61,000 frames, **35.1 A5000-hours** (2.07 s/frame including warm-up), ~9 h wall clock at <= 4 A5000s.
+  That's 2.3x the step-2 estimate: these rooms render at 1.3-2.6 s/frame (the pilot room 0.87), and the two heaviest
+  scenes need up to 11 min of BVH/shader build per job. Budget ~2 s/frame for new Infinigen rooms.
+- Pack + prep: 13-18 min per room on 2 CPUs (10 rooms in parallel). `ft_data_v3`: **1,000 clips, 27 GB** (27 MB per
+  clip), seeds 80000-89099, format identical to v1/v2 (spot-checked). Path:
+  `/usr/xtmp/asm159/outputs_cosmos/ft_data_v3` (= `~/AVSandbox/outputs/cosmos/ft_data_v3`). Frames and Clip files
+  (52 GB) deleted after the check; 40 contact sheets kept in `outputs/blender_rooms/v3/sheets/`.
+- Contact sheets checked by eye in every room type: kitchen crash into the island's cabinet base; dining near-miss
+  threading between chair legs; living-room crash into a side table's leg; bedroom recovery that noses under the bed
+  frame (dark frames: the camera is 12 cm up, under the overhang) and backs out.
+
