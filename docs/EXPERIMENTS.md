@@ -6,6 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 14 | 2026-12-06 | Faster Cosmos imagination: fewer denoising steps, batched candidates, faster GPU | `scripts/cosmos_speed.py` | running |
 | 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | step 2 done: batch prerender 0.87 s/frame (A5000), v3 pilot 100 clips in ft_data format (41 MB/clip) |
 | 12 | 2026-12-05 | Dataset v2: Cosmos fine-tuning clips with crashes, near-misses, recovery, looking around (not expert-only) | `make_clips.py --v2 [--mix ...]` | built, not yet trained |
 | 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` | v1 (sim, no imagination, color detector): 3/6, 0 crashes |
@@ -15,6 +16,22 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 | 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | measured: 52% -> 76%, timeouts 28% -> 4% |
 | 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | measured: 52% -> 64%, doorway 9 -> 20 of 31 |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
+
+---
+
+## 14. Faster Cosmos imagination: fewer denoising steps, batched candidates, faster GPU
+
+**Proposed by:** the user (2026-12-06): "how would we speed this up on inference", then "run" for the no-retraining
+options.
+**Problem it targets:** driving with fine-tuned Cosmos costs ~60 s of A5000 time per plan (6 imagined 2 s futures at
+~10 s each); real time at 2 replans/s needs ~100x.
+**Change:** measurement first, no planner change: `scripts/cosmos_speed.py` on held-out clips (new random rooms),
+2 s planner-sized windows: seconds per candidate, coarse PSNR at 1 / 2 s, and the probe's ray / front-clearance
+error on imagined vs real frames (what the planner reads), for 30 / 16 / 8 / 4 denoising steps, one candidate per
+call vs 6 batched, on an RTX PRO 6000 and an A5000. Planned options after it (defaults unchanged): `--cosmos-steps`,
+batched generation in `CosmosDynamics`.
+**Run:** `MODEL=<export_iter_000007500/planner> sbatch scripts/slurm/cosmos_speed.sbatch` (+ `--gres=gpu:a5000:1`).
+**Result:** pending.
 
 ---
 
