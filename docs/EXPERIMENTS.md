@@ -9,7 +9,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 | 14 | 2026-12-06 | Faster Cosmos imagination: fewer denoising steps, batched candidates, faster GPU | `scripts/cosmos_speed.py` | running |
 | 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | step 2 done: batch prerender 0.87 s/frame (A5000), v3 pilot 100 clips in ft_data format (41 MB/clip) |
 | 12 | 2026-12-05 | Dataset v2: Cosmos fine-tuning clips with crashes, near-misses, recovery, looking around (not expert-only) | `make_clips.py --v2 [--mix ...]` | built, not yet trained |
-| 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` | v1 (sim, no imagination, color detector): 3/6, 0 crashes |
+| 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` | v2 (own-map collision checks, BUGS #17): 5/6, 0 crashes (v1: 3/6) |
 | 6 | 2026-12-01 | Collisions from a camera-frame probe instead of the map (video MPC) | `run_cosmos_mpc.py --collision probe` | measured (sim stand-in): 2/3 rooms, doorway stuck; 0 crashes |
 | 5 | 2026-12-01 | Cosmos AV actions: scale translations x10 (1/10-scale car looks like a full-size car) | `cosmos_zero_shot.py --world-scale` | pending (cluster zero-shot) |
 | 4 | 2026-11-30 | PPO gets the map's which-way hint (geodesic gradient) | `train_ppo.py --nav-hint` | measured: 82% (best PPO) |
@@ -203,6 +203,15 @@ Doorway root cause: false emergency stops. At the stuck pose (3.70, 2.29, +0.50)
 -0.05 m while the truth is +0.16 m; near the jamb the probe is off by up to 0.2 m. The exploration logic is right;
 the camera collision sense isn't accurate enough at door edges (dataset v2 / a depth model).
 Odometry drift in these runs: ~0.05 rad heading over 60 s.
+
+**Result v2 (2026-12-06, BUGS #17: plans also checked against the car's own map; the centerline stays in seen or
+driven space), same command + `--own-map always` (now the default): 5/6, 0 collisions.** corridor 23.3 s, corner
+19.4 s, doorway 20.8 s, dead_end 50.6 s, living_room 19.3 s; hallway_rooms timeout. (`--own-map reverse`: 4/6 with a
+side-swipe crash in the hallway.) Doorway and dead_end were never solved camera-only before.
+
+**Fine-tuned Cosmos (7,500 steps, top-6 imagination, before BUGS #17, cluster A5000):** corner 64.2 s, corridor
+20.8 s, doorway 24.7 s reached; hallway_rooms and living_room crashed (blind reversing, BUGS #17); dead_end hit the
+12 h Slurm limit before its 120 s drive ended. Re-run with the fix pending.
 
 **Next:** better frontier choice (fewer loops), recovery when pinned, the probe at door edges, then the same with
 imagination (`camera_imagine_sim`, then Cosmos) and OWLv2 on the cluster GPU.

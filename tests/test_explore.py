@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from sandbox.dynamics.base import Observation
 from sandbox.dynamics.cosmos import COSMOS_CAMERA
 from sandbox.env.car import CarParams, CarState, rollout_states, wrap_angle
 from sandbox.env.rc_env import RCCarEnv
@@ -124,3 +125,71 @@ def test_object_goal_rooms_all_have_the_backpack_and_an_object_goal():
         room = mod.object_goal_room(name)
         assert room.goal.target == "red_backpack"
         room.object("red_backpack")
+
+
+def _own_map_setup():
+    from types import SimpleNamespace
+
+    from sandbox.dynamics.reactive import ReactiveProbeDynamics
+    from sandbox.planner.explore import OwnMapClearance
+    from tests.test_camera_only import FakeProbe
+
+    car = CarParams()
+    grid = OccupancyGrid(size_m=8.0, res=0.05)
+    from sandbox.planner.explore import ExploreConfig
+
+    agent = SimpleNamespace(grid=grid, car=car, _fields=None, cfg=ExploreConfig())
+    model = OwnMapClearance(ReactiveProbeDynamics(FakeProbe(), car), agent)  # the camera sees nothing ahead
+    acts = np.zeros((2, 40, 2))
+    acts[0, :, 1] = 0.6  # forward
+    acts[1, :, 1] = -0.6  # reverse
+    obs = Observation(state=CarState(0.0, 0.0, 0.0), image=np.zeros((96, 160, 3), np.uint8), t=0.0,
+                      action_history=np.zeros((1, 2)))
+    from sandbox.env.car import car_discs
+
+    grid.mark_driven(*car_discs(np.zeros(5), car))  # the agent marks where the car is every step
+    return grid, agent, model, acts, obs
+
+
+def test_reversing_into_an_obstacle_seen_earlier_is_a_collision():
+    # BUGS #17 (living room replay): facing away from the table it had seen, the car backed into it
+    grid, agent, model, acts, obs = _own_map_setup()
+    grid.integrate_wedge([0.28, 0.0], 0.0, np.radians(90), np.full(9, 3.0), 3.0, 0.97, trust_m=2.2)  # seen ahead
+    for y in np.arange(-0.4, 0.41, 0.05):  # it saw a table edge 0.6 m behind it, and the floor in between
+        grid.integrate_rays([0.2, y], [np.pi], [0.8], [True], max_range=3.0)
+        grid.integrate_rays([0.2, y], [np.pi], [0.8], [True], max_range=3.0)
+    c = model.predict(obs, acts).extras["clearance"]
+    assert c[1].min() < 0.02 < c[0].min()  # reverse hits the remembered table; forward is clear
+
+
+def test_reversing_only_into_space_seen_or_driven_over():
+    from sandbox.env.car import car_discs
+
+    grid, agent, model, acts, obs = _own_map_setup()
+    grid.integrate_wedge([0.28, 0.0], 0.0, np.radians(90), np.full(9, 3.0), 3.0, 0.97, trust_m=2.2)
+    blind = model.predict(obs, acts).extras["clearance"]
+    assert blind[1].min() < 0.02 < blind[0].min()  # never looked behind: reversing is blind, so not allowed
+    for x in np.arange(-1.5, 0.01, 0.05):  # it drove here earlier
+        centers, r = car_discs(np.array([x, 0.0, 0.0, 0.0, 0.0]), agent.car)
+        grid.mark_driven(centers, r)
+    agent._fields = None
+    driven = model.predict(obs, acts).extras["clearance"]
+    assert driven[1].min() > 0.02  # backing up along its own track is fine
+
+
+def test_turning_never_sweeps_the_body_through_unseen_space():
+    # BUGS #17 (hallway): turning right around a crate it never looked at, the rear corner swung into it
+    from sandbox.dynamics.reactive import ReactiveProbeDynamics
+    from sandbox.planner.explore import ExploreConfig, OwnMapClearance
+    from tests.test_camera_only import FakeProbe
+
+    grid, agent, _, _, obs = _own_map_setup()
+    grid.integrate_wedge([0.28, 0.0], 0.0, np.radians(90), np.full(9, 3.0), 3.0, 0.97, trust_m=2.2)  # seen ahead only
+    acts = np.zeros((2, 40, 2))
+    acts[:, :, 1] = 0.6
+    acts[1, :, 0] = -1.0  # hard right: the car's body leaves the camera's wedge
+    for mode, hard_right_ok in [("reverse", True), ("always", False)]:
+        agent.cfg, agent._fields = ExploreConfig(blind_check=mode), None
+        c = OwnMapClearance(ReactiveProbeDynamics(FakeProbe(), agent.car), agent).predict(obs, acts).extras["clearance"]
+        assert c[0].min() > 0.02  # straight ahead, into what the camera saw: fine either way
+        assert (c[1].min() > 0.02) == hard_right_ok

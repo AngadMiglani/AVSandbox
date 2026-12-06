@@ -39,6 +39,12 @@ class ExploreConfig:
     trust_m: float = 2.2  # probe readings trusted up to here (spurious hits near its 3 m max range)
     stuck_s: float = 3.0  # moved less than stuck_m in this long: drop the current frontier, pick another
     stuck_m: float = 0.15
+    # BUGS #17: also check every candidate against the car's own map (memory of obstacles it has seen) and forbid
+    # reversing into space it has never seen or driven over (the camera only looks forward). False = the old behavior.
+    own_map_collisions: bool = True
+    # where the car's centerline must stay in seen-or-driven space: "reverse" (only when backing up) or "always" (also
+    # forward turns, so the body never sweeps through space the camera hasn't looked at; hallway side-swipe, BUGS #17)
+    blind_check: str = "always"
 
 
 class ObjectSeekingAgent:
@@ -49,6 +55,12 @@ class ObjectSeekingAgent:
         self.sensors = sensors or WheelGyroSensors(car)
         self.cfg = config or ExploreConfig()
         self.grid_size_m = grid_size_m
+        self.grid = None
+        if self.cfg.own_map_collisions:  # the planner's models see the car's own map through this wrapper
+            pl = inner.planner
+            pl.model = OwnMapClearance(pl.model, self)
+            if pl.prefilter_model is not None:
+                pl.prefilter_model = OwnMapClearance(pl.prefilter_model, self)
         self.reset()
 
     # ------------------------------------------------------------------ lifecycle
@@ -90,6 +102,11 @@ class ObjectSeekingAgent:
         self.grid.integrate_wedge(origin, s[2], np.radians(self.cam.hfov_deg), rays, RAY_RANGE, HIT_FRACTION,
                                   trust_m=self.cfg.trust_m)
         self.track.append(s[:2].copy())
+        from sandbox.env.car import car_discs
+
+        centers, radius = car_discs(s, self.car)
+        self.grid.mark_driven(centers, radius)
+        self._fields = None  # recomputed lazily when the planner plans
 
         replan = False
         if self.k % self.cfg.detect_every == 0:
@@ -175,3 +192,44 @@ class ObjectSeekingAgent:
             return Goal(tuple(stop if final else wp), stop_at_goal=bool(final))
         wp = self.grid.waypoint(car_xy, self.frontier, self.cfg.lookahead_m)
         return Goal(tuple(wp), stop_at_goal=False)
+
+
+class OwnMapClearance:
+    """Wraps any dynamics model: each candidate's clearance becomes min(model's clearance, clearance from the car's own
+    map along the path). Always: the disc cover's distance to obstacles the car has seen. Reversing, also: the disc
+    centers (the car's centerline) must stay in cells it has seen or driven over; requiring the whole disc cover there
+    would forbid backing up even along its own track, whose sides it never saw. Same clipping as the probe clearance,
+    so the scorer is unchanged (BUGS #17)."""
+
+    def __init__(self, model, agent: ObjectSeekingAgent, reverse_speed: float = -0.02):
+        self.model, self.agent, self.reverse_speed = model, agent, reverse_speed
+
+    def __getattr__(self, name):
+        return getattr(self.model, name)
+
+    def predict(self, obs, actions):
+        from sandbox.env.car import IV, car_discs
+        from sandbox.probe import CLEAR_MAX, CLEAR_MIN
+
+        roll = self.model.predict(obs, actions)
+        a, grid = self.agent, self.agent.grid
+        if grid is None or roll.states is None:
+            return roll
+        if getattr(a, "_fields", None) is None:
+            a._fields = grid.clearance_fields()
+        d_occ, d_unseen = a._fields
+        ex = dict(roll.extras or {})
+        steps = ex.get("frame_steps", np.arange(roll.states.shape[1]))
+        S = roll.states[:, steps]  # (N, F, D)
+        centers, r = car_discs(S, a.car)  # (N, F, K, 2)
+        ij = grid.cell(centers)
+        c = d_occ[ij[..., 0], ij[..., 1]] - r - grid.res / 2  # (N, F, K) to remembered obstacles
+        reversing = (S[..., IV] < self.reverse_speed)[..., None]  # (N, F, 1)
+        blind = d_unseen[ij[..., 0], ij[..., 1]] - grid.res  # centerline into never-seen space -> negative
+        check = np.ones_like(reversing) if a.cfg.blind_check == "always" else reversing
+        c = np.where(check, np.minimum(c, blind), c)
+        own = np.clip(c.min(axis=-1), CLEAR_MIN, CLEAR_MAX)  # (N, F)
+        ex["clearance"] = np.minimum(ex["clearance"], own) if "clearance" in ex else own
+        ex["frame_steps"] = steps
+        ex["own_map_clearance"] = own
+        return type(roll)(states=roll.states, frames=roll.frames, extras=ex)

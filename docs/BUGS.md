@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 17 | 2026-12-06 | planner / camera-only | Camera-only car backed (and turned) into obstacles it couldn't see | (this commit) |
 | 16 | 2026-12-05 | Cosmos | Fine-tuned Cosmos crashed on the first denoising step (converter wrote the wrong backbone config) | (this commit) |
 | 15 | 2026-12-05 | cluster / Cosmos | Diffusers conversion refused the Edge checkpoint (old diffusers in the framework venv) | (this commit) |
 | 14 | 2026-12-05 | cluster / Cosmos | Exporting the fine-tuned checkpoint failed: `Missing key _type` | (this commit) |
@@ -26,6 +27,27 @@ Add an entry for every fix. Template at the bottom.
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
 
 ---
+
+## 17. Camera-only car backed (and turned) into obstacles it couldn't see
+
+**Symptom:** fine-tuned Cosmos on the object-goal task (#11) crashed in living_room at 37.7 s with 0 safety stops.
+The replay with `--video` reproduced it exactly (`outputs/crash_replay/`, slow motion in `crash_slowmo.mp4`): nose
+against the green box, the car chose a plan that backs away; the imagined futures were *right* (the green box
+shrinks), but the brown table was behind the car and it reversed into the table's corner. After the first fix, the
+no-imagination explorer side-swiped the yellow crate in hallway_rooms while turning right around it.
+**Cause:** collisions came only from the forward camera (the probe on the current / imagined frames). Anything behind
+or beside the car counts as free, and the safety brake only guards forward throttle. The car's own map (#11) had
+the table, but was only used for routing, never for collision checks.
+**Fix:** `sandbox/planner/explore.py: OwnMapClearance` wraps the planner's models (incl. the top-k prefilter) for the
+object-seeking agent: each candidate's clearance = min(model clearance, own-map clearance): the disc cover's distance
+to obstacles the car has seen, and the car's centerline must stay in space it has seen or driven over
+(`OccupancyGrid.mark_driven` marks its own footprint every step). Option `--own-map off|reverse|always` (default
+always: also during forward turns; `reverse` only when backing up; `off` = #11 v1).
+**Verification:** no-imagination explorer, 6 rooms, 120 s (laptop): off 3/6, 0 crashes; reverse 4/6, 1 crash
+(hallway side-swipe); **always 5/6, 0 crashes** (corridor 23.3 s, corner 19.4 s, doorway 20.8 s, dead_end 50.6 s,
+living_room 19.3 s; hallway timeout). pytest + evaluate.py unchanged (the map-based agents don't use this).
+**Regression tests:** `tests/test_explore.py::test_reversing_into_an_obstacle_seen_earlier_is_a_collision`,
+`::test_reversing_only_into_space_seen_or_driven_over`, `::test_turning_never_sweeps_the_body_through_unseen_space`.
 
 ## 16. Fine-tuned Cosmos crashed on the first denoising step (converter wrote the wrong backbone config)
 

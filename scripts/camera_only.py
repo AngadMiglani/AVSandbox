@@ -122,8 +122,12 @@ def build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng, dete
         from sandbox.perception.odometry import WheelGyroSensors
         from sandbox.planner.explore import ObjectSeekingAgent
 
+        from sandbox.planner.explore import ExploreConfig
+
+        cfg = ExploreConfig(own_map_collisions=args.own_map != "off", blind_check=args.own_map
+                            if args.own_map != "off" else "reverse")
         return ObjectSeekingAgent(agent, probe, detector, args.query, car, COSMOS_CAMERA,
-                                  sensors=WheelGyroSensors(car, seed=args.seed))
+                                  sensors=WheelGyroSensors(car, seed=args.seed), config=cfg)
     return agent
 
 
@@ -171,6 +175,9 @@ def main():
     ap.add_argument("--detector", choices=["color", "owl"], default="color",
                     help="object goal: color = sim-only red-blob stand-in (fast); owl = OWLv2 open-vocabulary")
     ap.add_argument("--query", default="red object", help="detector text query (OWLv2)")
+    ap.add_argument("--own-map", choices=["off", "reverse", "always"], default="always",
+                    help="object goal: also check plans against the car's own map; the centerline must stay in "
+                         "seen/driven space when reversing (reverse) or always (always). off = #11 v1 (BUGS #17)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--rerun", action="store_true", help="watch each run live in Rerun (map, plans, dream view)")
     ap.add_argument("--video", action="store_true",

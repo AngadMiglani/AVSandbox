@@ -86,6 +86,22 @@ class OccupancyGrid:
                     sub_h.append(False)
         self.integrate_rays(origin, sub_a, sub_r, sub_h, max_range)
 
+    def mark_driven(self, centers, radius: float):
+        """Cells under the car's own disc cover: it has been there, so they are known free (incl. behind the camera)."""
+        for c in np.atleast_2d(centers):
+            lo, hi = self.cell(c - radius), self.cell(c + radius)
+            ii, jj = np.meshgrid(np.arange(lo[0], hi[0] + 1), np.arange(lo[1], hi[1] + 1), indexing="ij")
+            near = np.linalg.norm(self.center(np.stack([ii, jj], -1)) - c, axis=-1) <= radius
+            self.seen[ii[near], jj[near]] = True
+            self.logodds[ii[near], jj[near]] = np.minimum(self.logodds[ii[near], jj[near]], L_MIN)
+
+    def clearance_fields(self) -> tuple[np.ndarray, np.ndarray]:
+        """Distance (m) from each cell to the nearest known obstacle, and to the nearest unseen cell (for reversing,
+        where the forward camera can't look)."""
+        d_occ = ndimage.distance_transform_edt(~self.occupied) * self.res
+        d_unseen = ndimage.distance_transform_edt(self.seen) * self.res
+        return d_occ, d_unseen
+
     # ------------------------------------------------------------------ planning
     def blocked(self, inflate_m: float) -> np.ndarray:
         k = int(np.ceil(inflate_m / self.res))
