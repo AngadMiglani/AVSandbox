@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 16 | 2026-12-05 | Cosmos | Fine-tuned Cosmos crashed on the first denoising step (converter wrote the wrong backbone config) | (this commit) |
 | 15 | 2026-12-05 | cluster / Cosmos | Diffusers conversion refused the Edge checkpoint (old diffusers in the framework venv) | (this commit) |
 | 14 | 2026-12-05 | cluster / Cosmos | Exporting the fine-tuned checkpoint failed: `Missing key _type` | (this commit) |
 | 13 | 2026-12-01 | planner / camera-only | Straight-line goal drove the car into the goal object | `7a68f1d` |
@@ -25,6 +26,22 @@ Add an entry for every fix. Template at the bottom.
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
 
 ---
+
+## 16. Fine-tuned Cosmos crashed on the first denoising step (converter wrote the wrong backbone config)
+
+**Symptom:** the converted checkpoints (iter 2500 / 5000 / 7500) loaded, then every generation died at step 0/30 with
+`CUDA error: device-side assert triggered` / `vectorized gather kernel index out of bounds` in
+`transformer_cosmos3.py: hidden_states[text_indexes] = packed_text_embedding` (jobs 14080244-6).
+**Cause:** the converted `transformer/config.json` differs from the official Cosmos3-Edge release: no
+`backbone_type: cosmos3_edge_nemotron_dense`, no `temporal_compression_factor`, and `rope_scaling` = plain RoPE instead
+of M-RoPE `[24, 20, 20]`, so diffusers builds a different backbone around the Edge weights. The weights are fine: same
+549 tensors, names, shapes and dtypes as the release; text/understanding weights unchanged (0.0 relative change),
+generation weights moved ~7-9% (sampled).
+**Fix:** `cosmos_ft/assemble_diffusers.py`: the official release folder (symlinked) with only the transformer weight
+shards + index replaced by the fine-tuned ones; refuses if the tensor layout differs. `cosmos_export.sbatch` writes
+it to `export_<iter>/planner/`, which is what the planner loads.
+**Verification:** the video-prediction evals on the 8 held-out clips (EXPERIMENTS #9 / COSMOS.md).
+**Regression test:** `tests/test_cosmos_assemble.py`.
 
 ## 15. Diffusers conversion refused the Edge checkpoint (old diffusers in the framework venv)
 

@@ -4,7 +4,7 @@
 #   RUN=outputs/cosmos/ft_runs/iters_7500_gpus_4 sbatch scripts/slurm/cosmos_export.sbatch          # latest checkpoint
 #   RUN=... ITER=iter_000005000 sbatch scripts/slurm/cosmos_export.sbatch                           # a specific one
 #   RUN=... ITER=... CONVERT_ONLY=1 sbatch ...       already exported: just the diffusers conversion
-# Writes $RUN/.../export_<iter>/{model,diffusers}; use the diffusers dir as camera_only.py --cosmos-model.
+# Writes $RUN/.../export_<iter>/{model,diffusers,planner}; use planner/ as camera_only.py --cosmos-model.
 #SBATCH --job-name=rc-cosmos-export
 #SBATCH --partition=compsci-gpu
 #SBATCH --gres=gpu:a5000:1
@@ -41,5 +41,9 @@ python3 "$REPO/cosmos_ft/diffusers_overlay.py" "$OVERLAY" | grep -q "IMPORT OK"
 #   HF_HOME=/usr/xtmp/$USER/hf .venv/bin/hf download nvidia/Cosmos3-Edge --revision be935d6931e4e176d7353abad41ca529d7b33b12
 time HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES= PYTHONPATH="$OVERLAY:." .venv/bin/python -m cosmos_framework.scripts.convert_model_to_diffusers \
   --checkpoint-path "$OUT/model" -o "$OUT/diffusers"
+# The converter's transformer config builds the wrong backbone (BUGS #16): the planner loads the official Edge release
+# with our fine-tuned transformer weights swapped in (symlinks; the release revision the zero-shot runs used)
+EDGE="$HF_HOME/hub/models--nvidia--Cosmos3-Edge/snapshots/${EDGE_REV:-6afc1256321c3a8e623d89be3bc5117a1e90f96b}"
+"$REPO/.venv/bin/python" "$REPO/cosmos_ft/assemble_diffusers.py" "$EDGE" "$OUT/diffusers" "$OUT/planner"
 du -sh "$OUT"/*
-echo "EXPORT OK: $OUT/diffusers"
+echo "EXPORT OK: $OUT/planner   (camera_only.py --cosmos-model $OUT/planner)"
