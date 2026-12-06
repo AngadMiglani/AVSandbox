@@ -6,8 +6,8 @@
 # Output: outputs/blender_rooms/<room>_<seed>/ (scene .blend, overview image, time_v.txt with wall clock + peak memory)
 #SBATCH --job-name=rc-infinigen-room
 #SBATCH --partition=compsci
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=32G
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=16G
 #SBATCH --time=4:00:00
 #SBATCH --output=slurm-%x-%j.out
 
@@ -19,7 +19,9 @@ OUT="$PWD/outputs/blender_rooms/${ROOM}_${SEED}"
 mkdir -p "$OUT"
 IG=/usr/xtmp/$USER/infinigen/venv/bin/infinigen
 /usr/bin/time -v -o "$OUT/time_v.txt" "$IG" "$ROOM" render_cycles --seed "$SEED" --output "$OUT/infinigen" \
-  --save_blend -r 832 480 -s 32 --cpu_threads "${SLURM_CPUS_PER_TASK:-8}"
+  --save_blend -r 960 540 -s 32 --cpu_threads "${SLURM_CPUS_PER_TASK:-8}"
+# (Infinigen's own camera needs an integer sensor width for the aspect ratio: 832x480 fails, 16:9 works. The car's
+#  832x480 camera is set up separately by scripts/render/room_camera.py.)
 grep -E "Elapsed|Maximum resident" "$OUT/time_v.txt"
 find "$OUT" -name "*.blend" -o -name "*.png" -o -name "*.exr" -o -name "*.webp" | head -20
 echo "ROOM OK: $OUT"
