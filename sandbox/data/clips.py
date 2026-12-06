@@ -28,15 +28,28 @@ class Clip:
     states: np.ndarray  # (2K + 1, STATE_DIM) at 20 Hz; states[2k] is what frame k shows
     room: str
     seed: int
+    # dataset v2 (EXPERIMENTS #12) metadata; v1 clips load with the defaults
+    source: str = "expert"  # which action source drove the clip (sandbox/data/clips_v2.py)
+    contact_steps: np.ndarray | None = None  # 20 Hz step indices (into states[1:]) where the car touched a solid
 
     def save(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(path, frames=self.frames, states=self.states, room=self.room, seed=self.seed)
+        extra = {} if self.contact_steps is None else dict(source=self.source, contact_steps=self.contact_steps)
+        np.savez_compressed(path, frames=self.frames, states=self.states, room=self.room, seed=self.seed, **extra)
 
     @classmethod
     def load(cls, path: Path) -> "Clip":
         d = np.load(path)
-        return cls(d["frames"], d["states"], str(d["room"]), int(d["seed"]))
+        contact = d["contact_steps"] if "contact_steps" in d else None
+        source = str(d["source"]) if "source" in d else "expert"
+        return cls(d["frames"], d["states"], str(d["room"]), int(d["seed"]), source, contact)
+
+
+def render_frames(room, states: np.ndarray, cam: CameraParams, dt: float) -> np.ndarray:
+    """10 fps frames (every `stride`-th 20 Hz state) of a state sequence."""
+    stride = int(round(1.0 / (AV_FPS * dt)))
+    camera = Camera(room, cam)
+    return np.stack([camera.render(s) for s in states[::stride]])
 
 
 def clip_task(seed: int) -> Task:
@@ -64,10 +77,7 @@ def make_clip(index: int, seconds: float = 6.0, cam: CameraParams | None = None,
     states = [env.car.state.to_array()] + states
     states += [states[-1]] * (sim_steps + 1 - len(states))  # reached the goal early: hold still
     states = np.array(states[: sim_steps + 1])
-    stride = int(round(1.0 / (AV_FPS * car.dt)))
-    camera = Camera(task.room, cam)
-    frames = np.stack([camera.render(s) for s in states[::stride]])
-    return Clip(frames, states, task.room.name, base_seed + index)
+    return Clip(render_frames(task.room, states, cam, car.dt), states, task.room.name, base_seed + index)
 
 
 def load_or_make_clips(folder: Path, n: int, seconds: float = 6.0, base_seed: int = 5000) -> list[Clip]:

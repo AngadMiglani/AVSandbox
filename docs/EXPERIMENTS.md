@@ -6,6 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 12 | 2026-12-05 | Dataset v2: Cosmos fine-tuning clips with crashes, near-misses, recovery, looking around (not expert-only) | `make_clips.py --v2 [--mix ...]` | built, not yet trained |
 | 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` | v1 (sim, no imagination, color detector): 3/6, 0 crashes |
 | 6 | 2026-12-01 | Collisions from a camera-frame probe instead of the map (video MPC) | `run_cosmos_mpc.py --collision probe` | measured (sim stand-in): 2/3 rooms, doorway stuck; 0 crashes |
 | 5 | 2026-12-01 | Cosmos AV actions: scale translations x10 (1/10-scale car looks like a full-size car) | `cosmos_zero_shot.py --world-scale` | pending (cluster zero-shot) |
@@ -13,6 +14,65 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 | 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | measured: 52% -> 76%, timeouts 28% -> 4% |
 | 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | measured: 52% -> 64%, doorway 9 -> 20 of 31 |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
+
+---
+
+## 12. Dataset v2: fine-tuning clips that include crashes, near-misses, recovery and looking around
+
+**Proposed by:** the user (2026-12-05: "now we just need a really good training set, where it can tackle many
+situations"; "lets do dataset v2 for sure").
+
+**Problem it targets:** v1 fine-tuning clips (`make_clips.py`, 2,000 clips) are all the map-oracle MPPI driving well.
+Cosmos never sees a crash, so it imagines bad plans as fine; #9/#11 ask it to judge exactly those (random candidates,
+exploration turns, getting close to the goal object).
+
+**Change (option; v1 stays the default):** `sandbox/data/clips_v2.py`, `scripts/make_clips.py --v2 [--mix ...]
+[--vary-appearance]`. Same clip format as v1 (61 frames 832x480 at 10 fps + 121 states at 20 Hz; `Clip` gains
+`source` and `contact_steps`), so `cosmos_ft_prepare.py` and the fine-tuning recipe are unchanged. Seeds 40000+.
+Sources and the default mix:
+
+| source | share | what |
+|---|---|---|
+| expert | 20% | the v1 generator itself (identical clips for the same seed) |
+| noisy_expert | 10% | expert + command noise (std 0.15-0.35) + random bursts |
+| random | 10% | smooth random steering/throttle (Ornstein-Uhlenbeck), incl. reverse |
+| crash | 15% | drive at a wall or object, keep pushing after contact |
+| near_miss | 10% | straight pass beside an object with a 3-15 cm gap, then the expert drives on |
+| recovery | 10% | drive into something, back away with the wheels turned, then the expert drives off |
+| look_around | 10% | K-turns and slow sweeps in open space (the #11 explorer's turning-to-look motion) |
+| approach_object | 15% | the expert drives up to a colored object and stops 5-20 cm from it |
+
+Contact: the env runs with `terminate_on_collision=False`, which bumps the car back to its last free pose and stops
+it, so a crash clip shows the car driving up to the wall and staying there (checked on contact sheets), not passing
+through or ending early. Rooms: 2 of 3 clips in random rooms, 1 of 3 in the config rooms. `--vary-appearance` (floor
+colors, tile size, ceiling) exists but is off: inference renders the default look.
+Tests: `tests/test_clips_v2.py` (v1 format for every source, expert = v1, exact mix counts, crash clips touch a solid
+and stop, near-misses pass close without touching, metadata round trip, v1 files unchanged).
+
+**Run:** `python scripts/make_clips.py --v2 --n 4000 --workers 16 --out outputs/cosmos/train_clips_v2`, then
+`python scripts/cosmos_ft_prepare.py --clips outputs/cosmos/train_clips_v2 --out outputs/cosmos/ft_data_v2`
+(cluster: `N=4000 sbatch scripts/slurm/make_clips_v2.sbatch`).
+
+**Result (smoke run, laptop, 200 clips, default mix, 2026-12-05):** 59 s on 8 workers (~2.4 CPU-s per clip), 87 MB
+(0.43 MB per clip); 34% of clips contain contact. First version's near-misses all collided (aimed beside a point on
+the object's surface, not beside the whole object); fixed before this run.
+
+| source | clips | with contact | mean speed (m/s) | reversing (share of states) |
+|---|---|---|---|---|
+| expert | 40 | 0% | 0.54 | 45% |
+| noisy_expert | 20 | 0% | 0.41 | 43% |
+| random | 20 | 60% | 0.22 | 12% |
+| crash | 30 | 100% | 0.21 | 0% |
+| near_miss | 20 | 0% | 0.58 | 10% |
+| recovery | 20 | 100% | 0.45 | 36% |
+| look_around | 20 | 30% | 0.25 | 25% |
+| approach_object | 30 | 0% | 0.39 | 36% |
+
+Note: the v1 expert reverses a lot (45% of states moving backward): starts have random headings and MPPI backs up to
+turn around. That is what v1 trained on too.
+
+**Status:** built, not yet trained. **Next:** generate 4,000 clips on the cluster, fine-tune with the same recipe
+(DATASET_PATH -> `outputs/cosmos/ft_data_v2`), compare v1 vs v2 checkpoints on decision accuracy and in #9/#11.
 
 ---
 
