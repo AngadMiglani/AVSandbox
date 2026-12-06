@@ -110,7 +110,7 @@ def object_goal_room(name: str) -> Room:
     return room
 
 
-def realistic_room(room_dir: str):
+def realistic_room(room_dir: str, grid: str = "grid"):
     """EXPERIMENTS #13 driving test in a held-out Infinigen room: the referee is the room's floor plan (FloorplanRoom),
     the goal is a real object of the room (<dir>/goal.json, scripts/render/set_goal.py) and the camera is the
     prerendered driving grid (PrerenderedCamera, <dir>/grid). Returns (room, goal info, camera)."""
@@ -123,7 +123,7 @@ def realistic_room(room_dir: str):
                            g["slab_max_xy"])
     room.goal = Goal(g["name"], relation="near", tolerance_m=0.3)
     room.start = tuple(g["start"])
-    return room, g, PrerenderedCamera(d / "grid")
+    return room, g, PrerenderedCamera(d / grid)
 
 
 def make_detector(kind: str):
@@ -173,6 +173,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--conditions", nargs="+", default=CONDITIONS[:4], choices=CONDITIONS)
     ap.add_argument("--rooms", nargs="+", default=list_rooms())
+    ap.add_argument("--grid", default="grid", help="--room-dir: which prerendered grid folder (grid, grid20, ...)")
     ap.add_argument("--room-dir", nargs="+", default=None,
                     help="held-out realistic rooms (EXPERIMENTS #13): <dir> with camera/floorplan.npz, goal.json and "
                          "a prerendered grid/; replaces --rooms. --goal object needs --detector owl (query from goal.json)")
@@ -215,7 +216,7 @@ def main():
         for room in args.room_dir or args.rooms:
             query = None
             if args.room_dir:
-                spec, ginfo, cam = realistic_room(room)
+                spec, ginfo, cam = realistic_room(room, args.grid)
                 query, room = ginfo["query"], Path(room).name
             else:
                 spec = object_goal_room(room) if args.goal == "object" else room

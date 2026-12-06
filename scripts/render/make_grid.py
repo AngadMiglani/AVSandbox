@@ -24,6 +24,7 @@ def main():
     ap.add_argument("room_dir")
     ap.add_argument("--dxy", type=float, default=0.10)
     ap.add_argument("--dh", type=float, default=15.0)
+    ap.add_argument("--name", default="grid", help="output folder under the room (e.g. grid20 for a coarse grid)")
     a = ap.parse_args()
     d = Path(a.room_dir)
     room = load_floorplan_room(d / "camera" / "floorplan.npz")
@@ -32,7 +33,7 @@ def main():
     ijk = np.argwhere(ok)
     index[tuple(ijk.T)] = np.arange(len(ijk))
     states = np.column_stack([xs[ijk[:, 0]], ys[ijk[:, 1]], hs[ijk[:, 2]]])
-    out = d / "grid"
+    out = d / a.name
     out.mkdir(exist_ok=True)
     save_pose_file(out / "poses.npz", room.to_world(states), room.floor_z)
     np.savez_compressed(out / "grid_index.npz", xs=xs, ys=ys, hs=hs, index=index, dxy=a.dxy, dh_deg=a.dh)
