@@ -16,4 +16,4 @@ export HF_HOME="${HF_HOME:-/usr/xtmp/$USER/hf}"
 nvidia-smi --query-gpu=name,memory.total --format=csv
 GPU=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1 | tr ' ' '_')
 .venv/bin/python -u scripts/cosmos_speed.py --model "${MODEL:?set MODEL=<planner dir>}" \
-  --steps ${STEPS:-30 16 8 4} --batch ${BATCH:-1 6} --clips "${CLIPS:-8}" --out "outputs/cosmos/speed/$GPU" ${ARGS:-}
+  --steps ${STEPS:-30 16 8 4} --batch ${BATCH:-1 6} --clips "${CLIPS:-16}" --out "outputs/cosmos/speed/$GPU" ${ARGS:-}

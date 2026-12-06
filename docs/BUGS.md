@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 18 | 2026-12-06 | Cosmos eval | Speed sweep PSNR inflated by parked windows (frozen = inf) | (this commit) |
 | 17 | 2026-12-06 | planner / camera-only | Camera-only car backed (and turned) into obstacles it couldn't see | (this commit) |
 | 16 | 2026-12-05 | Cosmos | Fine-tuned Cosmos crashed on the first denoising step (converter wrote the wrong backbone config) | (this commit) |
 | 15 | 2026-12-05 | cluster / Cosmos | Diffusers conversion refused the Edge checkpoint (old diffusers in the framework venv) | (this commit) |
@@ -27,6 +28,17 @@ Add an entry for every fix. Template at the bottom.
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
 
 ---
+
+## 18. Speed sweep PSNR inflated by parked windows (frozen = inf)
+
+**Symptom:** the first `cosmos_speed.py` runs printed "frozen inf/inf" and coarse PSNR ~31-32 dB at every step count,
+far above the 24 dB the full-clip eval measured.
+**Cause:** clips hold the car still after it reaches its goal (`make_clip`), so some 2 s windows are parked: the real
+frames never change, the frozen frame is a perfect prediction (PSNR = inf), and an easy static window inflates the
+model's mean. Timing numbers were unaffected.
+**Fix:** `windows()` drops windows where the car moves < 0.3 m and turns < 0.3 rad; means skip non-finite values;
+16 held-out clips by default so enough moving windows remain.
+**Verification:** re-run of the sweep (EXPERIMENTS #14). **Regression test:** `tests/test_cosmos_speed.py::test_parked_windows_are_dropped`.
 
 ## 17. Camera-only car backed (and turned) into obstacles it couldn't see
 

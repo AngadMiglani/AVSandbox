@@ -32,13 +32,18 @@ def psnr(a, b) -> float:
     return float("inf") if mse == 0 else 10 * np.log10(255.0**2 / mse)
 
 
+def finite_mean(v) -> float:
+    v = [x for x in v if np.isfinite(x)]
+    return float(np.mean(v)) if v else float("nan")
+
+
 def small(frame, size=(104, 60)):
     from PIL import Image
 
     return np.asarray(Image.fromarray(frame).resize(size, Image.BILINEAR))
 
 
-def windows(clips, world_scale: float):
+def windows(clips, world_scale: float, min_move_m: float = 0.3, min_turn_rad: float = 0.3):
     """(first frame, AV action rows (20, 9), real frames (21, H, W, 3)) for each 2 s window."""
     n = int(CHUNK_S * AV_FPS)
     per_frame = (len(clips[0].states) - 1) // (len(clips[0].frames) - 1)  # sim steps per video frame (20 Hz / 10 fps = 2)
@@ -48,6 +53,10 @@ def windows(clips, world_scale: float):
             if f0 + n >= len(clip.frames):
                 continue
             s = clip.states[f0 * per_frame: (f0 + n) * per_frame + 1]
+            moved = np.linalg.norm(s[-1, :2] - s[0, :2])
+            turned = abs((s[-1, 2] - s[0, 2] + np.pi) % (2 * np.pi) - np.pi)
+            if moved < min_move_m and turned < min_turn_rad:
+                continue  # parked (e.g. reached its goal and holding still): nothing to predict (BUGS #18)
             av = states_to_av_actions(s[0], s[1:], world_scale=world_scale)
             out.append((clip.frames[f0], av, clip.frames[f0: f0 + n + 1]))
     return out
@@ -86,7 +95,7 @@ def main():
     ap.add_argument("--model", required=True)
     ap.add_argument("--steps", type=int, nargs="+", default=[30, 16, 8, 4])
     ap.add_argument("--batch", type=int, nargs="+", default=[1, 6])
-    ap.add_argument("--clips", type=int, default=8)
+    ap.add_argument("--clips", type=int, default=16)
     ap.add_argument("--world-scale", type=float, default=10.0)
     ap.add_argument("--probe", default="models/probe.pt")
     ap.add_argument("--out", default="outputs/cosmos/speed")
@@ -115,6 +124,7 @@ def main():
             torch.cuda.synchronize()
             secs.append(time.perf_counter() - t0)
         reals = [w[2] for w in wins]
+        # psnr() is inf for identical frames; windows() drops parked windows, and finite() guards the means
         p1 = [psnr(small(p[10]), small(r[10])) for p, r in zip(preds, reals)]
         p2 = [psnr(small(p[-1]), small(r[-1])) for p, r in zip(preds, reals)]
         f1 = [psnr(small(r[0]), small(r[10])) for r in reals]
@@ -122,8 +132,8 @@ def main():
         P = probe.outputs(np.stack([p[1:] for p in preds]))  # (W, 20, 10): 9 rays + front clearance
         R = probe.outputs(np.stack([r[1:] for r in reals]))
         row = dict(steps=steps, batch=1, sec_per_candidate=float(np.mean(secs)),
-                   psnr_1s=float(np.mean(p1)), psnr_2s=float(np.mean(p2)),
-                   frozen_1s=float(np.mean(f1)), frozen_2s=float(np.mean(f2)),
+                   psnr_1s=finite_mean(p1), psnr_2s=finite_mean(p2),
+                   frozen_1s=finite_mean(f1), frozen_2s=finite_mean(f2),
                    ray_mae_m=float(np.abs(P[..., :9] - R[..., :9]).mean()),
                    front_mae_m=float(np.abs(P[..., 9] - R[..., 9]).mean()))
         rows.append(row)
