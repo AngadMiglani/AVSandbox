@@ -143,3 +143,43 @@ def test_prerendered_camera_returns_the_nearest_rendered_frame(tmp_path):
     assert f >= 0 and cam.misses == 1
     fi, fj, _ = ijk[f]
     assert abs(xs[fi] - 2.25) < 1.0 and abs(ys[fj] - 1.75) < 1.0
+
+
+def test_camera_only_runs_in_a_prerendered_room_dir(tmp_path):
+    """camera_only.py --room-dir end to end on a synthetic room: floor plan + goal.json + a coarse prerendered grid."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from PIL import Image
+
+    from sandbox.render.batch import frame_name
+
+    res = 0.05
+    blocked = synthetic(res)
+    nx, ny = blocked.shape
+    cam = tmp_path / "camera"
+    cam.mkdir()
+    np.savez(cam / "floorplan.npz", occupied=blocked, inside=np.ones_like(blocked), free=~blocked,
+             poses=np.zeros((0, 3)), grid=np.array([0.0, 0.0, nx, ny, res]), floor_z=0.0)
+    room = room_from_grid(blocked, res)
+    xs, ys, hs, ok = pose_grid(room, 0.25, 45.0)
+    index = np.full(ok.shape, -1, np.int32)
+    ijk = np.argwhere(ok)
+    index[tuple(ijk.T)] = np.arange(len(ijk))
+    (tmp_path / "grid" / "frames").mkdir(parents=True)
+    np.savez(tmp_path / "grid" / "grid_index.npz", xs=xs, ys=ys, hs=hs, index=index)
+    img = Image.fromarray(np.full((480, 832, 3), 120, np.uint8))
+    for f in range(len(ijk)):
+        img.save(tmp_path / "grid" / "frames" / frame_name(f))
+    (tmp_path / "goal.json").write_text(json.dumps(dict(name="goal_table", query="table", slab_min_xy=[2.0, 1.5],
+                                                        slab_max_xy=[2.5, 2.0], start=[0.8, 0.8, 0.5])))
+    repo = Path(__file__).resolve().parents[1]
+    r = subprocess.run([sys.executable, "scripts/camera_only.py", "--room-dir", str(tmp_path), "--conditions",
+                        "map_oracle", "camera_reactive", "--seconds", "3", "--out", str(tmp_path / "out")],
+                       cwd=repo, capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stderr[-2000:]
+    rows = json.loads((tmp_path / "out" / "results.json").read_text())
+    assert [x["condition"] for x in rows] == ["map_oracle", "camera_reactive"]
+    assert all(x["room"] == tmp_path.name for x in rows)
