@@ -6,6 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 15 | 2026-12-06 | Distill Cosmos into a small fast future-obstacle predictor (and OWLv2 into a small detector) | planned | planned |
 | 14 | 2026-12-06 | Faster Cosmos imagination: fewer denoising steps, batched candidates, faster GPU | `scripts/cosmos_speed.py`, `camera_only.py --cosmos-steps` | 4 steps: 1.8x faster, no less accurate; RTX PRO 3.2x an A5000 |
 | 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | step 2 done: batch prerender 0.87 s/frame (A5000), v3 pilot 100 clips in ft_data format (41 MB/clip) |
 | 12 | 2026-12-05 | Dataset v2: Cosmos fine-tuning clips with crashes, near-misses, recovery, looking around (not expert-only) | `make_clips.py --v2 [--mix ...]` | built, not yet trained |
@@ -16,6 +17,26 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 | 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | measured: 52% -> 76%, timeouts 28% -> 4% |
 | 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | measured: 52% -> 64%, doorway 9 -> 20 of 31 |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
+
+---
+
+## 15. Distill Cosmos into a small, fast future-obstacle predictor
+
+**Proposed by:** the user (2026-12-06), after the discussion of Cosmos's speed (~10 s per plan even optimized):
+"lets do distillation I like that."
+**Research question it serves:** does imagining the future help when the car only sees part of the world? Cosmos is
+the imagination; distillation makes it usable live, and checks whether Cosmos's counterfactual futures are good
+enough to learn from (on a real car there is no ground truth for "what if I had turned left").
+**Plan (as options; nothing replaces the current models):**
+- Teacher data: start frames from the clip sets (v2 cartoon + v3 realistic) x K candidate action sequences each
+  (good, random, deliberately bad); Cosmos (4 steps) imagines each 2 s future; the probe reads 9 rays + front
+  clearance from every imagined frame. ~1.6 s per future on an RTX PRO 6000 (#14).
+- Student: small CNN (current frame 160x96 + 20 action rows) -> predicted probe readings at each future frame;
+  plugs in as a DynamicsModel (`DistilledDynamics`), planner unchanged; target: hundreds of candidates in ms.
+- Control: the same student trained on the sim's ground-truth futures. Cosmos-taught vs ground-truth-taught student
+  on held-out rooms = how good Cosmos is as a teacher.
+- Later: distill OWLv2 into a small detector (Apache-licensed RT-DETR / YOLOX, not Ultralytics) for the goal object.
+**Run / Result:** pending.
 
 ---
 
