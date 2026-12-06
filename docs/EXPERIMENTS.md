@@ -71,6 +71,20 @@ next to v2 before scaling; hold out 2-3 rooms for driving tests (10 cm x 15 deg 
   (2.3x the estimate: 1.3-2.6 s/frame in these rooms); `ft_data_v3` = 1,000 clips, 27 GB, v1/v2 format.
 - Next: driving grids + `PrerenderedCamera` for the held-out rooms; a probe trained on realistic frames.
 
+**First closed-loop drive in a realistic room (2026-12-06).** `livingroom_rand_3` (held out), goal = the room's real
+sofa (`goal.json`: OWLv2 query "sofa", start 4.9 m away facing it), camera = the coarse prerendered grid (20 cm x
+15 deg, 7,223 frames, 4.1 A5000-hours, 1.8 s/frame), referee = the floor plan.
+`ROOM=outputs/blender_rooms/v3/livingroom_rand_3 sbatch scripts/slurm/room_drive.sbatch` (= `camera_only.py --room-dir
+... --grid grid20 --conditions camera_reactive --goal object --detector owl --seconds 120 --video`).
+- Result: **COLLIDED at 113 s, 4.43 m from the sofa, 2,194 safety stops** (204 s wall on an A5000). Video:
+  `outputs/blender_rooms/v3/drives/livingroom_rand_3_grid20/camera_reactive_livingroom_rand_3.mp4`.
+- Why: the raycaster-trained probe can't read realistic frames. On the start frame it says rays 0.11-0.44 m and front
+  clearance 0.007 m; the truth is rays 1.8-3 m and 0.45 m. So the safety brake fires on almost every step, the car
+  only shuffles in place, and it eventually backs into the diagonal corner wall behind it.
+- The detector side works: OWLv2 finds the sofa from the start at 0.53 ("couch" 0.51), but its box also covers the
+  low shelf in front, so the floor-contact estimate lands at the shelf (1.7 m short of the sofa).
+- Next: the realistic probe (training rooms only), then re-drive.
+
 ---
 
 ## 12. Dataset v2: fine-tuning clips that include crashes, near-misses, recovery and looking around
