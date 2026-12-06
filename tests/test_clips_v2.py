@@ -87,3 +87,11 @@ def test_near_miss_clips_pass_close_without_touching():
         centers, r = car_discs(c.states, car)
         gaps.append((room.sdf(centers.reshape(-1, 2)).reshape(centers.shape[:-1]) - r).min())
     assert np.median(gaps) < 0.15  # close: within a few cm of the object (disc cover is conservative)
+
+
+def test_held_out_seeds_are_unseen_random_rooms():
+    from sandbox.data.clips import clip_task, held_out_random_seeds
+
+    seeds = held_out_random_seeds(6)
+    assert len(seeds) == 6 and min(seeds) >= 60000
+    assert all(clip_task(s).room.name == "random" for s in seeds)

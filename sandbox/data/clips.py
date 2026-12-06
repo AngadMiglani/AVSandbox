@@ -80,14 +80,29 @@ def make_clip(index: int, seconds: float = 6.0, cam: CameraParams | None = None,
     return Clip(render_frames(task.room, states, cam, car.dt), states, task.room.name, base_seed + index)
 
 
-def load_or_make_clips(folder: Path, n: int, seconds: float = 6.0, base_seed: int = 5000) -> list[Clip]:
+def load_or_make_clips(folder: Path, n: int, seconds: float = 6.0, base_seed: int = 5000,
+                       seeds: list[int] | None = None) -> list[Clip]:
+    """Clips for seeds base_seed .. base_seed + n - 1 (or the given seeds), made and cached on first use."""
     clips = []
-    for i in range(n):
-        path = folder / f"clip_{base_seed + i}.npz"
+    folder.mkdir(parents=True, exist_ok=True)
+    # (index, base): the default set keeps its original (i, base_seed) so cached and regenerated clips are identical
+    jobs = [(0, s) for s in seeds] if seeds is not None else [(i, base_seed) for i in range(n)]
+    for index, base in jobs:
+        path = folder / f"clip_{base + index}.npz"
         if path.exists():
             clips.append(Clip.load(path))
         else:
-            clip = make_clip(i, seconds, base_seed=base_seed)
+            clip = make_clip(index, seconds, base_seed=base)
             clip.save(path)
             clips.append(clip)
     return clips
+
+
+HELD_OUT_BASE = 60000  # never used by training (20000+, 40000+) or the default eval clips (5000+)
+
+
+def held_out_random_seeds(n: int) -> list[int]:
+    """Seeds whose clip is in a freshly generated random room (clip_task: seed % 7 == 6), so every layout is unseen."""
+    names = list_rooms() + ["random"]
+    k = names.index("random")
+    return [s for s in range(HELD_OUT_BASE, HELD_OUT_BASE + len(names) * n) if s % len(names) == k][:n]

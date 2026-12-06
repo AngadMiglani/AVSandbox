@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from sandbox.data.clips import clip_task, load_or_make_clips
+from sandbox.data.clips import clip_task, held_out_random_seeds, load_or_make_clips
 from sandbox.dynamics.cosmos import DiffusersBackend, SimRenderBackend
 from sandbox.dynamics.cosmos_actions import AV_FPS, pad_chunk, states_to_av_actions
 
@@ -55,7 +55,9 @@ def main():
     ap.add_argument("--backend", choices=["sim", "diffusers"], default="diffusers")
     ap.add_argument("--model", default="nvidia/Cosmos3-Edge")
     ap.add_argument("--clips", type=int, default=8)
-    ap.add_argument("--clip-dir", default="outputs/cosmos/clips")
+    ap.add_argument("--clip-dir", default=None, help="default outputs/cosmos/clips (or clips_heldout with --held-out)")
+    ap.add_argument("--held-out", action="store_true",
+                    help="clips in freshly generated random rooms (seeds 60000+): layouts no training set contains")
     ap.add_argument("--world-scale", type=float, default=10.0)
     ap.add_argument("--steps", type=int, default=30, help="diffusion steps")
     ap.add_argument("--out", default="outputs/cosmos/zero_shot")
@@ -63,7 +65,8 @@ def main():
 
     out = Path(args.out)
     t0 = time.perf_counter()
-    clips = load_or_make_clips(Path(args.clip_dir), args.clips)
+    clip_dir = Path(args.clip_dir or ("outputs/cosmos/clips_heldout" if args.held_out else "outputs/cosmos/clips"))
+    clips = load_or_make_clips(clip_dir, args.clips, seeds=held_out_random_seeds(args.clips) if args.held_out else None)
     print(f"{len(clips)} clips ready in {time.perf_counter() - t0:.0f}s ({clips[0].frames.shape[1:3]} px)")
     backend = DiffusersBackend(args.model, steps=args.steps) if args.backend == "diffusers" else None
 
