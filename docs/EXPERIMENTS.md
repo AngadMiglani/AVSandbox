@@ -175,6 +175,24 @@ uses the same ray checker and only adds the points seen from the imagined viewpo
   random tasks (CPU array on the cluster), and camera_cosmos (cluster GPU, running) to see where Cosmos falls between
   reactive and perfect imagination.
 
+**Result, camera_cosmos (zero-shot Cosmos3-Edge, cluster, 2026-12-02; jobs 14012299_0 RTX PRO 6000, 14012544_[1-5]
+A5000; `outputs/camera_only_cluster/<room>/results.json`): 1/6, 0 collisions.**
+
+| room | outcome | final distance | safety stops | wall time for 40 s of driving |
+|---|---|---|---|---|
+| corridor | ✓ 27.8 s | 0.23 m | 0 | 106 min |
+| corner | stuck | 3.27 m | 654 | 47 min (RTX PRO 6000) |
+| dead_end | stuck | 1.81 m | 0 | 143 min |
+| doorway | stuck | 2.98 m | 693 | 145 min |
+| hallway_rooms | stuck | 2.37 m | 589 | 145 min |
+| living_room | stuck | 2.75 m | 718 | 143 min |
+
+So untrained Cosmos (1/6) is *below* reacting to the current frame (2/6) and far below perfect imagination (3/6):
+it imagines the scene staying almost frozen, so its futures add nothing, and the safety brake does the steering
+(hundreds of stops). Also far too slow: ~2 h of A5000 time per 40 s of driving (~9 s per imagined candidate). Next:
+the fine-tuned checkpoint (4 GPUs x 7,500 steps, training loss 0.61 -> 0.28; exporting to diffusers), and only
+imagining the few best candidates.
+
 ---
 
 ## 8. Train the virtual RC car to drive a real NuRec street (imitation + recovery views)
