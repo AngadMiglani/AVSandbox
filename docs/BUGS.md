@@ -34,6 +34,7 @@ metadata) via `structure_config()`, which needs a root `_type` key. The SFT-TOML
 `_type` (it's the inspection dump). The run's `config.pkl` is the same finalized config and loads as a `Config`.
 **Fix:** `cosmos_ft/export_with_pkl.py` runs NVIDIA's `export_model` unchanged, but redirects its full-config load
 to `config.pkl`; `cosmos_export.sbatch` uses it. The framework itself is untouched.
+**Second failure:** with config.pkl, the Edge action-policy metadata lookup then died with `Key 'dataloaders' is not in struct`: it only looks at `dataloader_train.dataloaders.action_data...`, while our run nests the dataset under `dataloader_train.dataloader.datasets.<name>`. The wrapper also supplies that metadata (chunk 20 from the config; 10 fps and domain "av", which `cosmos_ft/av_clip_dataset.py` gives every sample).
 **Verification:** export jobs for iter 2500 / 5000 / 7500 (see EXPERIMENTS #9).
 **Regression test:** `tests/test_slurm.py::test_export_loads_the_pickled_training_config`.
 
