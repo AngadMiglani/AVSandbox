@@ -6,7 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
-| 14 | 2026-12-06 | Faster Cosmos imagination: fewer denoising steps, batched candidates, faster GPU | `scripts/cosmos_speed.py` | running |
+| 14 | 2026-12-06 | Faster Cosmos imagination: fewer denoising steps, batched candidates, faster GPU | `scripts/cosmos_speed.py`, `camera_only.py --cosmos-steps` | 4 steps: 1.8x faster, no less accurate; RTX PRO 3.2x an A5000 |
 | 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | step 2 done: batch prerender 0.87 s/frame (A5000), v3 pilot 100 clips in ft_data format (41 MB/clip) |
 | 12 | 2026-12-05 | Dataset v2: Cosmos fine-tuning clips with crashes, near-misses, recovery, looking around (not expert-only) | `make_clips.py --v2 [--mix ...]` | built, not yet trained |
 | 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` | v2 (own-map collision checks, BUGS #17): 5/6, 0 crashes (v1: 3/6) |
@@ -31,7 +31,21 @@ error on imagined vs real frames (what the planner reads), for 30 / 16 / 8 / 4 d
 call vs 6 batched, on an RTX PRO 6000 and an A5000. Planned options after it (defaults unchanged): `--cosmos-steps`,
 batched generation in `CosmosDynamics`.
 **Run:** `MODEL=<export_iter_000007500/planner> sbatch scripts/slurm/cosmos_speed.sbatch` (+ `--gres=gpu:a5000:1`).
-**Result:** pending.
+**Result (2026-12-06, fine-tuned v1 7,500 steps, 41 moving 2 s windows from 16 held-out clips; parked windows
+dropped, BUGS #18):**
+
+| denoising steps | s / candidate (RTX PRO 6000) | s / candidate (A5000) | coarse PSNR 1 s / 2 s | probe ray / front error |
+|---|---|---|---|---|
+| 30 | 2.85 | 9.12 | 28.0 / 24.6 | 0.174 / 0.054 m |
+| 16 | 2.18 | 6.48 | 28.0 / 24.6 | 0.174 / 0.053 m |
+| 8 | 1.79 | | 28.1 / 24.8 | 0.168 / 0.052 m |
+| **4** | **1.59** | | **29.0 / 25.7** | **0.143 / 0.053 m** |
+
+(frozen frame: 18.7 / 17.2 dB.) **Takeaway:** 4 steps is 1.8x faster and no less accurate (slightly better: fewer
+steps hallucinate less detail); ~1.3 s per call is fixed overhead (frame/prompt encoding, VAE decode), so steps
+alone can't go further. The RTX PRO 6000 is 3.2x faster than an A5000. Batching different action sequences in one
+call isn't supported by this diffusers pipeline (`'list' object has no attribute 'mode'`). Option added:
+`camera_only.py --cosmos-steps` (default 30).
 
 ---
 

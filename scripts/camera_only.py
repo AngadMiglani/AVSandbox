@@ -153,7 +153,7 @@ def _build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng):
         model = CosmosDynamics(SimRenderBackend(env.room, COSMOS_CAMERA), probe=probe, seed=args.seed,
                                clearance_mode=args.clearance, car=car)
     elif cond == "camera_cosmos":
-        model = CosmosDynamics(DiffusersBackend(args.cosmos_model), probe=probe, seed=args.seed,
+        model = CosmosDynamics(DiffusersBackend(args.cosmos_model, steps=args.cosmos_steps), probe=probe, seed=args.seed,
                                clearance_mode=args.clearance, car=car)
     else:
         raise ValueError(cond)
@@ -171,6 +171,8 @@ def main():
     ap.add_argument("--replan-every", type=int, default=10)
     ap.add_argument("--probe", default="models/probe.pt")
     ap.add_argument("--cosmos-model", default="nvidia/Cosmos3-Edge")
+    ap.add_argument("--cosmos-steps", type=int, default=30,
+                    help="denoising steps per imagined future (EXPERIMENTS #14: 4 is 1.8x faster, no less accurate)")
     ap.add_argument("--imagine-top-k", type=int, default=0,
                     help="imagine only the k best candidates (pre-ranked by the no-imagination model); 0 = all")
     ap.add_argument("--clearance", choices=["rays", "probe"], default="rays",
