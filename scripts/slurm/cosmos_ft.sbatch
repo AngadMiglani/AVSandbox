@@ -22,10 +22,10 @@ export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 export PATH="$HOME/.local/uv-0.11.29:$PATH"   # the framework runs `uv run ... hf download` (tokenizers etc.)
 # NCCL's network plugin segfaults on the CS GPU nodes (BUGS.md #10); one GPU needs no network transport
 export NCCL_NET_PLUGIN=none NCCL_IB_DISABLE=1
-export DATASET_PATH="$REPO/outputs/cosmos/ft_data"
+export DATASET_PATH="${DATASET_PATH:-$REPO/outputs/cosmos/ft_data}"   # dataset v2: DATASET_PATH=$REPO/outputs/cosmos/ft_data_v2
 export BASE_CHECKPOINT_PATH="$FW/examples/checkpoints/Cosmos3-Edge"
 export WAN_VAE_PATH="$FW/examples/checkpoints/wan22_vae/Wan2.2_VAE.pth"
-export IMAGINAIRE_OUTPUT_ROOT="$REPO/outputs/cosmos/ft_runs/iters_${ITERS}_gpus_$GPUS"
+export IMAGINAIRE_OUTPUT_ROOT="$REPO/outputs/cosmos/ft_runs/iters_${ITERS}_gpus_$GPUS${RUN_TAG:+_$RUN_TAG}"   # RUN_TAG=data_v2 etc.
 # Submitted twice for different GPU types? The first copy to start cancels the other (CANCEL_ON_START=<job id>).
 [ -n "${CANCEL_ON_START:-}" ] && scancel "$CANCEL_ON_START" 2>/dev/null || true
 nvidia-smi --query-gpu=name,memory.total --format=csv
