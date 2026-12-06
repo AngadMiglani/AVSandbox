@@ -1,5 +1,5 @@
 #!/bin/bash
-# Phase 5 step 3: frame-to-clearance probe on one GPU (any type is plenty).
+# Frame-to-clearance probe on one GPU (any type is plenty).
 # Usage: FRAMES=60000 EPOCHS=20 sbatch scripts/slurm/train_probe.sbatch
 #SBATCH --job-name=rc-probe
 #SBATCH --partition=compsci-gpu

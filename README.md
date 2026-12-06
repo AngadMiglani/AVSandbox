@@ -1,17 +1,19 @@
 # RC Car World-Model Sandbox
 
-A software-only sandbox where a virtual RC car plans by *imagining* futures: sample candidate
-steering/throttle sequences, roll each through a dynamics model, score them, execute the first
-action of the best one, replan (MPC). The dynamics model sits behind one interface
-(`sandbox/dynamics/base.py`) so the hand-written bicycle model, a learned MLP, NVIDIA Cosmos 3,
-or a real car can be swapped in without touching the planner, scorer, or visualizer.
+A software-only sandbox for a virtual 1/10-scale self-driving RC car, used to compare two ways of learning to drive:
 
-Docs: [docs/SPEC.md](docs/SPEC.md) (build spec), [docs/BUGS.md](docs/BUGS.md) (every bug fixed and why),
-[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) (ideas tried and their results),
-[docs/COMPUTE.md](docs/COMPUTE.md) (running on Duke compute clusters),
-[docs/COSMOS.md](docs/COSMOS.md) (Cosmos 3 facts + Phase 5 status),
-[docs/NUREC.md](docs/NUREC.md) (real reconstructed street scenes), [docs/RENDER.md](docs/RENDER.md) (3D renders),
-[AGENTS.md](AGENTS.md) (guide for coding agents; `CLAUDE.md` imports it). MIT licensed ([LICENSE](LICENSE)).
+- **PPO:** a policy network learns, by trial and error, to map what the car senses straight to steering and throttle.
+- **Cosmos:** the car plans by *imagining* futures. It samples candidate steering/throttle sequences, rolls each one
+  through a dynamics model, scores the imagined futures, executes the first action of the best one, and replans
+  (sampling MPC / MPPI). The dynamics model sits behind one interface (`sandbox/dynamics/base.py`), so a hand-written
+  bicycle model, a learned MLP, NVIDIA's Cosmos 3 video world model, or a real car can be swapped in without
+  touching the planner, scorer or visualizer.
+
+MIT licensed ([LICENSE](LICENSE)). Docs: [SPEC](docs/SPEC.md) (design and interfaces),
+[EXPERIMENTS](docs/EXPERIMENTS.md) (every idea tried, with measured results), [BUGS](docs/BUGS.md) (every bug fixed
+and why), [COSMOS](docs/COSMOS.md) (Cosmos 3 facts and fine-tuning), [NUREC](docs/NUREC.md) (real reconstructed street
+scenes), [RENDER](docs/RENDER.md) (3D renders), [COMPUTE](docs/COMPUTE.md) (running on Duke's clusters),
+[AGENTS](AGENTS.md) (guide for coding agents).
 
 ## See it drive
 
@@ -37,179 +39,27 @@ right: Cosmos.
 
 Renders of the real NuRec street scenes are not included: NVIDIA's dataset license doesn't allow redistributing them.
 
-## Status
+## PPO vs. MPPI
 
-| Phase | What | State |
+Both drive the same car on the same 50 seeded evaluation tasks (6 hand-made rooms plus random rooms, random start,
+a reachable goal at least 1.5 m away, sensor and action noise on).
+
+| | PPO (`sandbox/rl/`) | MPPI / sampling MPC (`sandbox/planner/`) |
 |---|---|---|
-| 1 | Sandbox, camera, Rerun view, keyboard driving | done |
-| 2 | MPC with ground-truth dynamics | done (50-run eval: 100% MPPI, 100% random shooting) |
-| 3 | Learned dynamics (MLP) | done (learned-model MPC 100% vs. 100% ground truth; data-scaling plot) |
-| 4 | PPO baseline | done (comparison table below; best PPO 82% vs. MPC 100%) |
-| 5 | Cosmos 3 world model (GPU) | in progress: zero-shot test, 10k-step fine-tune, Cosmos MPC reached the corridor goal; camera-only driving with no map ([EXPERIMENTS #9](docs/EXPERIMENTS.md): perfect imagination 3/6 vs reacting 2/6); policy mode (#10); real street scenes with NuRec ([docs/COSMOS.md](docs/COSMOS.md)) |
-| 6 | Natural-language goals | not started |
+| How it decides | a trained network maps the observation straight to `[steering, throttle]` | every step: sample 64 candidate 2 s plans, imagine each with a dynamics model, score them, execute the first action of the best (MPPI blends the good ones), replan |
+| What it gets | 16 range rays (a cheap lidar), goal direction and distance, speed, previous command; optionally the map's which-way hint (`--nav-hint`) | the dynamics model's predictions plus a cost: collisions against the room's floor plan, shortest drivable distance to the goal, smoothness, speed. Camera-only variants replace the floor plan with what the camera sees (#9, #11) |
+| Training | ~2M environment steps per run (~10-20 min on 4 CPU cores); behavior depends heavily on the reward | none for the planner; the dynamics model is either known physics or learned from logged driving (1 min of driving was enough for the MLP) |
+| Safety | none built in | a safety filter cuts throttle if the next steps are predicted to collide |
+| Cost per step | ~0.4-0.5 ms | ~4-8 ms (bicycle / MLP); seconds per candidate with a video model like Cosmos |
+| Explainable | no | yes: every candidate, its predicted future and its cost breakdown are drawn in Rerun |
 
-## Setup
-
-```bash
-uv venv --python 3.13 .venv
-uv pip install -e ".[manual,dev,learn,rl]"
-source .venv/bin/activate
-pytest
-```
-
-CPU only through Phase 4.
-
-## Drive it
-
-```bash
-python scripts/run_manual.py --room living_room      # opens a pygame window + the Rerun viewer
-python scripts/run_manual.py --room random --no-rerun
-```
-
-Focus the pygame window to drive: arrows steer/throttle, space brakes, `N`/`P` cycle rooms,
-`G` random room, `R` reset, `B` toggles bump vs. terminate-on-collision, `[`/`]` change max
-throttle, click the map to set a goal. Collisions flash the camera border red and are listed in
-Rerun's event log.
-
-Rooms: `corridor`, `corner`, `doorway`, `dead_end`, `living_room`, `hallway_rooms` (in
-`configs/rooms/`), plus `random` (random size, optional dividing wall with a door, 3-9 named
-obstacles; start and goal guaranteed reachable).
-
-## Watch it plan
-
-```bash
-python scripts/run_mpc.py --room dead_end                      # MPPI, opens Rerun
-python scripts/run_mpc.py --room living_room --method random   # random shooting
-python scripts/run_mpc.py --room living_room --goal-object blue_backpack
-python scripts/run_mpc.py --room random --episodes 5
-python scripts/run_mpc.py --room hallway_rooms --click         # click the map window to set goals live
-```
-
-In Rerun, every step shows all imagined candidate paths (green = low cost, orange = high,
-faint red = predicted collision), the chosen plan (thick blue), and the executed trail. The
-"cost breakdown" plot shows each term of the chosen plan over time; scrub the timeline to see
-why it chose what it did at any moment.
-
-How a step works (`sandbox/planner/`):
-
-1. **sampler** — 64 candidates over a 2 s horizon (40 steps): the warm-started previous plan,
-   smooth noise around it, random smooth sequences, and fixed primitives (hard left/right,
-   straight, brake, reverse left/right/straight).
-2. **dynamics model** — imagines each candidate (`BicycleDynamics` for now). Commands already sent
-   but not yet applied (actuation delay) are prepended first, so predictions match reality.
-3. **scorer** — collision (huge; disc cover vs. room SDF), goal (geodesic cost-to-go, see below),
-   heading (for `facing` goals), proximity to obstacles, control smoothness, speed limit and
-   stopping at the goal.
-4. **mpc** — `random`: take the best candidate. `mppi`: softmax-weighted blend of candidates,
-   kept only if its own imagined future scores better than the best sample.
-5. **safety** — clamp, limit steering slew, and cut throttle if holding the action is predicted
-   to collide within 3 steps.
-
-Point goals you click (or pass with `--goal`) are moved to the nearest spot the car can reach
-and fit in (`snap_goal`): a point inside a solid or hugging a wall can't be satisfied by a
-20 cm-wide body, and the planner would otherwise park short of it forever because every
-closer candidate is a predicted collision. The map shows your click as a gray X with a line to
-the moved goal, and Rerun's event log says how far it moved.
-
-The goal cost uses the shortest *drivable* distance to the goal (`planner/costmap.py`), not the
-straight-line distance. With a 2 s horizon, straight-line distance drives the car into the
-U-trap in `dead_end`; the geodesic field is computed once per goal (10-35 ms).
-
-## Evaluate
-
-```bash
-python scripts/evaluate.py            # 50 seeded tasks, both planners, noise on
-```
-
-Tasks cycle through the 6 config rooms plus random rooms, each with a random start pose and a
-reachable goal at least 1.5 m away. Results go to `outputs/eval/`. Current numbers (laptop CPU):
-
-| planner / dynamics | runs | success | collision | timeout | time to goal (s) | plan ms (mean / max) |
-|---|---|---|---|---|---|---|
-| mppi / bicycle | 50 | 100% | 0% | 0% | 6.6 | 3.8 / 50.8 |
-| random / bicycle | 50 | 100% | 0% | 0% | 6.4 | 2.9 / 68.6 |
-
-The max planning time is the first step of each episode, which builds the goal's cost-to-go field.
-
-## Learn the dynamics (Phase 3)
-
-```bash
-python scripts/collect_data.py --episodes 400 --out episodes/train          # ~1 min, 4 workers
-python scripts/collect_data.py --episodes 60 --out episodes/val --seed 7
-python scripts/train_dynamics.py --data episodes/train --val-data episodes/val   # ~25 s, writes models/dynamics_mlp.npz
-python scripts/evaluate.py --methods mppi --models bicycle mlp
-python scripts/run_mpc.py --room dead_end --model mlp                       # plan with the learned model
-python scripts/data_scaling.py                                              # ~13 min, the "watch it learn" plot
-```
-
-**Data.** `collect_data.py` mixes three policies over the config rooms and random rooms:
-ground-truth MPC (clean driving), noisy MPC (heavy action noise and random bursts: near-misses,
-~25% collisions) and smooth random driving (reverse, hard turns, ~95% collisions). Top speed is
-randomized per episode (0.8-1.3 m/s). Episodes follow the spec schema
-(`episodes/<id>/meta.json`, `steps.parquet`, optional `frames/`).
-
-**Model.** `LearnedStateDynamics` is a 2x128 MLP. Input: speed + the last 4 *applied* commands
-(what a real car knows; it never sees the simulator's hidden steering angle, so it has to learn
-the servo/ESC lag from the command history). Output: per-step motion in the car's own frame
-(forward, left, dheading, dspeed), integrated autoregressively over the horizon. Trained
-multi-step (rolls itself out over 1 s windows, losses on motion and integrated pose). Inference
-is numpy; the planner never imports torch. The only interface change was an optional
-`Observation.action_history`.
-
-**Results** (held-out episodes; closed loop on the same 50 eval tasks, noise on):
-
-| dynamics model | open-loop error 0.5 s / 1 s / 2 s | closed-loop success | collisions | plan ms |
-|---|---|---|---|---|
-| true physics (bicycle, per-episode params) | 0.9 / 1.4 / 2.5 cm | 100% | 0% | 4.1 |
-| learned MLP (400 episodes, 51 min of driving) | 1.4 / 2.9 / 6.4 cm | 100% | 0% | 7.3 |
-
-**Watch it learn** (`docs/figures/data_scaling.png`): each point is a fresh MLP trained on the
-first N episodes, then used by MPPI on the 50 eval tasks.
-
-![data scaling](docs/figures/data_scaling.png)
-
-| training episodes | driving | success | collision | open-loop error 2 s |
-|---|---|---|---|---|
-| 1 | 2.5 s | 40% | 30% | 56 cm |
-| 2 | 6 s | 58% | 12% | 52 cm |
-| 5 | 44 s | 100% | 0% | 7.9 cm |
-| 40 | 5 min | 100% | 0% | 7.8 cm |
-| 400 | 51 min | 100% | 0% | 6.5 cm |
-
-Closed-loop success saturates by ~1 minute of driving: replanning at 20 Hz with a geodesic
-cost corrects for a few cm of model error. Open-loop error keeps improving slowly with more
-data but stays ~2.5x the true physics (some of that is the unpredictable action noise and the
-per-episode top speed, which the model can only infer from recent motion).
-
-In Rerun, `--model mlp` adds a thin black "true physics" line: the chosen plan re-rolled
-through the real dynamics. The gap between it and the blue imagined plan is the model's error,
-also plotted live under Planner (`model_error_1s_m`, `model_error_2s_m`).
-
-## RL baseline (Phase 4)
-
-```bash
-python -m sandbox.rl.train_ppo --name lidar                         # ~10-20 min each on 4 cores
-python -m sandbox.rl.train_ppo --name lidar_stuck --stuck
-python -m sandbox.rl.train_ppo --name lidar_exp_prox --reward exp_prox
-python -m sandbox.rl.train_ppo --name lidar_map --nav-hint
-python scripts/run_mpc.py --room doorway --policy outputs/ppo/lidar_map/final.zip --click   # watch one
-python scripts/evaluate.py --methods mppi --models bicycle mlp ppo:outputs/ppo/lidar_map/final.zip
-```
-
-PPO (stable-baselines3) drives directly from an observation: 16 range rays (a cheap lidar),
-the goal direction and distance, speed, and the previous command. No planner and no safety
-filter. Variants (all in `docs/EXPERIMENTS.md`): `--stuck` and `--reward exp_prox` change the
-reward (penalize lingering without progress; see the reward table there), `--nav-hint` adds
-the map's which-way-to-go hint (the knowledge MPC's scorer has). Each run saves checkpoints,
-evaluates each one on the 50 eval tasks, and records a GIF of it driving the doorway task.
-
-**Comparison** (same 50 tasks, eval noise on; one training seed per PPO variant, so differences
-under ~10 points are within noise):
+**Measured** (same 50 tasks; one training seed per PPO variant, so differences under ~10 points are within noise):
 
 | agent | success | collision | timeout | time to goal (s) | ms / step |
 |---|---|---|---|---|---|
-| MPPI + true physics | 100% | 0% | 0% | 6.6 | 3.9 |
+| MPPI + true physics (bicycle) | 100% | 0% | 0% | 6.6 | 3.9 |
 | MPPI + learned MLP | 100% | 0% | 0% | 6.6 | 7.5 |
+| random shooting + true physics | 100% | 0% | 0% | 6.4 | 2.9 |
 | PPO: lidar, original reward | 52% | 20% | 28% | 9.3 | 0.4 |
 | PPO: + lingering penalty (`--stuck`) | 64% | 24% | 12% | 5.7 | 0.4 |
 | PPO: + exp. stuck & wall clearance (`--reward exp_prox`) | 76% | 20% | 4% | 6.3 | 0.5 |
@@ -220,17 +70,122 @@ under ~10 points are within noise):
 ![doorway, final policies](docs/figures/ppo_doorway.gif)
 
 What it shows:
-- MPC wins on success and safety: it imagines each move before taking it and has a safety
-  filter. PPO is ~10x cheaper per step but crashes in ~20% of tasks.
-- The lidar-only policy's main failure was getting stuck behind walls (28% timeouts), e.g.
-  circling on the wrong side of the doorway divider. Penalizing lingering cut timeouts to 12%,
-  and the exponential version to 4%; on 40 doorway tasks, through-the-door success went 9/31 ->
-  20/31 -> 19/31. Epsilon-greedy exploration at run time did not help (it turns "stuck" into
-  "crash").
-- Giving PPO the map hint helps most (82%, 28/31 through the door): the gap to MPC is largely
-  map knowledge, not the learning method.
-- Collisions stayed ~20% for every PPO variant, including the one with the wall-clearance
-  penalty.
+- MPC wins on success and safety: it imagines each move before taking it and has a safety filter. PPO is ~10x cheaper
+  per step but crashes in ~20% of tasks, for every reward variant.
+- The lidar-only policy mostly failed by getting stuck behind walls (28% timeouts), e.g. circling on the wrong side of
+  the doorway divider. Reward shaping cut timeouts to 4%; the map hint removed them (doorway: 28/31 through the door).
+  So most of the gap to MPC is map knowledge, not the learning method.
+- That map knowledge is also why MPC scores 100%: it uses the floor plan. Without it, driving from the camera alone,
+  the same planner reaches 2/6 rooms reacting to the current frame and 3/6 with perfect imagination of each plan's
+  future ([EXPERIMENTS #9](docs/EXPERIMENTS.md)). That gap is what a world model like Cosmos is meant to close.
+
+### PPO reward functions
+
+Per-step reward = progress toward the goal (geodesic distance) - a time cost - penalties, plus a bonus on reaching the
+goal. Presets in `sandbox/rl/nav_env.py` (`REWARDS`); details and runs in [EXPERIMENTS #1-#4](docs/EXPERIMENTS.md).
+
+| preset / flag | terms | idea | 50-task success |
+|---|---|---|---|
+| `default` | +2 per m of progress, -0.005 per step, -5 collision, +5 goal | the original reward | 52% |
+| `stuck` (`--stuck`) | default, collision -10, -0.02 per step after 2 s without a new best distance, episode cut after 15 s without progress; the observation gains a stuck timer | make lingering cost something (worst case 6.5 < the collision penalty, so crashing on purpose never pays) | 64% |
+| `exp_prox` (`--reward exp_prox`) | as `stuck`, but the no-progress penalty doubles every 2.5 s, plus up to -0.05 per step for the car's outline within 15 cm of a solid | punish being stuck harder the longer it lasts, and hugging walls | 76% |
+| `default` + `--nav-hint` | default reward; the observation adds the direction and value of the map's shortest-path cost | an information change, not a reward change | 82% |
+| `--epsilon` (run time) | default reward; random action bursts while driving | escape being wedged | no real gain (0.05 best, within noise) |
+
+## The Cosmos stage: planning by imagining
+
+How a planning step works (`sandbox/planner/`):
+
+1. **sampler:** candidates over a 2 s horizon (40 steps at 20 Hz): the warm-started previous plan, smooth noise
+   around it, random smooth sequences, and fixed primitives (hard left/right, straight, brake, reverse).
+2. **dynamics model:** imagines each candidate. Commands already sent but not yet applied (actuation delay) are
+   prepended first, so predictions match reality.
+3. **scorer:** collision (huge), goal progress (shortest drivable distance), heading (for `facing` goals),
+   proximity to obstacles, smoothness, speed limit and stopping at the goal.
+4. **mpc:** `random` takes the best candidate; `mppi` blends candidates by softmax(-cost) and keeps the blend only if
+   its own imagined future scores better than the best sample.
+5. **safety:** clamp, limit steering slew, and cut throttle if holding the action is predicted to collide.
+
+The dynamics models tried, all through the same interface:
+
+| model | what it predicts | result |
+|---|---|---|
+| bicycle (`dynamics/bicycle.py`) | states, exact physics | 100% on the 50 tasks |
+| learned MLP (`dynamics/learned_state.py`) | states; trained on 51 min of logged driving, using only inputs a real car has | 100%; open-loop error 1.4 / 2.9 / 6.4 cm at 0.5 / 1 / 2 s (true physics: 0.9 / 1.4 / 2.5 cm) |
+| Cosmos 3 (`dynamics/cosmos.py`) | camera video for each candidate; a small CNN probe reads obstacle distances from the imagined frames | zero-shot, camera only: 1/6 rooms (below no imagination, 2/6). With the floor plan it reached the corridor goal, but there the map made the decisions. Fine-tuning on sandbox clips: [COSMOS](docs/COSMOS.md) |
+
+**Watch it learn** (`docs/figures/data_scaling.png`): a fresh MLP trained on the first N logged episodes, then used by
+MPPI on the 50 tasks. Closed-loop success saturates by ~1 minute of driving.
+
+![data scaling](docs/figures/data_scaling.png)
+
+**Camera-only driving** ([EXPERIMENTS #9](docs/EXPERIMENTS.md)): same planner, but no floor plan reaches the
+decision. 6 rooms, 40 s limit:
+
+| condition | success | collisions |
+|---|---|---|
+| floor plan + route (the planner above) | 6/6 | 0 |
+| floor plan, straight-line goal | 4/6 | 0 |
+| camera, no imagination (reacts to the current frame) | 2/6 | 0 |
+| camera + perfect imagination (each plan's future rendered exactly) | 3/6 | 1 |
+| camera + Cosmos3-Edge zero-shot | 1/6 | 0 |
+
+**Finding an object with no map, coordinates or GPS** ([EXPERIMENTS #11](docs/EXPERIMENTS.md)): the car tracks its
+own position from simulated wheel and gyro readings, builds its own map from the camera, explores the edge of what
+it has seen, and drives to the red backpack once a detector finds it (OWLv2, Apache-2.0). First version, no
+imagination: 3/6 rooms, 0 collisions.
+
+## Main bug fixes
+
+Behavior bugs found while driving the demos, each reproduced headlessly first and covered by a regression test:
+
+- [Car parked on the wrong side of a thin wall from the goal](docs/BUGS.md#7-car-parks-on-the-wrong-side-of-a-thin-wall-from-the-goal):
+  the shortest-path field leaked across walls; goal cells now have to *see* the goal.
+- [Car parked forever short of a goal clicked inside or against a wall](docs/BUGS.md#6-car-parks-forever-short-of-a-goal-clicked-inside-or-against-a-wall):
+  impossible goals are now moved to the nearest spot the car can reach (`snap_goal`).
+- [Planner ignored the one-step actuation delay and clipped obstacles](docs/BUGS.md#4-planner-ignores-the-one-step-actuation-delay-clips-obstacles):
+  commands in flight are now prepended to every imagined plan.
+- [Car froze when it started inside the collision safety margin](docs/BUGS.md#5-car-freezes-when-it-starts-inside-the-collision-safety-margin):
+  a start inside the margin no longer makes every plan a "collision"; only going deeper counts.
+- [Straight-line goal drove the camera-only car into the goal object](docs/BUGS.md#13-straight-line-goal-drove-the-car-into-the-goal-object):
+  object goals now stop short of the object.
+- [Cosmos fine-tune crashed at step 1000](docs/BUGS.md#11-10k-step-fine-tune-crashed-at-step-1000-lr-schedule-ran-out):
+  the learning-rate schedule is now stretched to the run length.
+
+## Quick start
+
+```bash
+uv venv --python 3.13 .venv
+uv pip install -e ".[manual,dev,learn,rl]"
+source .venv/bin/activate
+pytest
+```
+
+Everything except Cosmos runs on a laptop CPU. Cosmos needs a large GPU ([COMPUTE](docs/COMPUTE.md)).
+
+```bash
+python scripts/run_manual.py --room living_room            # drive with the keyboard (pygame + Rerun)
+python scripts/run_mpc.py --room dead_end                  # watch MPPI plan in Rerun
+python scripts/run_mpc.py --room hallway_rooms --click     # click the map to set goals live
+python scripts/evaluate.py                                 # the 50-task table (~50 s)
+
+python scripts/collect_data.py --episodes 400 --out episodes/train          # log driving for the MLP
+python scripts/train_dynamics.py --data episodes/train --val-data episodes/val
+python scripts/run_mpc.py --room dead_end --model mlp                       # plan with the learned model
+
+python -m sandbox.rl.train_ppo --name lidar_map --nav-hint                  # train PPO (~10-20 min)
+python scripts/run_mpc.py --room doorway --policy outputs/ppo/lidar_map/final.zip --click
+
+python scripts/camera_only.py                                               # camera-only comparison (#9)
+python scripts/camera_only.py --conditions camera_reactive --goal object --seconds 120   # find the backpack (#11)
+```
+
+Driving keys: arrows steer/throttle, space brakes, `N`/`P` cycle rooms, `G` random room, `R` reset, `B` toggles
+bump vs. terminate-on-collision, `[`/`]` change max throttle, click the map to set a goal. In Rerun, every step shows
+all imagined candidate paths (green = low cost, orange = high, faint red = predicted collision), the chosen plan
+(blue), the executed trail, and a cost-breakdown plot you can scrub through.
+
+Rooms: `corridor`, `corner`, `doorway`, `dead_end`, `living_room`, `hallway_rooms` (`configs/rooms/`), plus `random`.
 
 ## Layout
 
@@ -238,36 +193,29 @@ What it shows:
 configs/rooms/        room layouts (yaml): walls, named/colored objects, start, goal
 sandbox/env/          car.py (bicycle model), room.py (geometry, collision, SDF, random rooms),
                       camera.py (raycaster), rc_env.py (gymnasium env)
-sandbox/dynamics/     base.py (Observation / Rollout / DynamicsModel), bicycle.py (ground truth),
-                      learned_state.py (MLP, numpy inference), train_mlp.py (torch training, open-loop eval)
-sandbox/data/         logger.py (episode schema), dataset.py (loading, applied commands, windows)
-models/               dynamics_mlp.npz (trained MLP, 150 KB)
-sandbox/goals/        schema.py (Goal), geometry.py (goal distance)
-sandbox/planner/      sampler.py, scorer.py, costmap.py, mpc.py, safety.py, runner.py
-sandbox/viz/          rerun_viz.py (all Rerun drawing), topdown.py (PIL top-down raster)
-sandbox/rl/           nav_env.py (RL env, rewards, PPOAgent), train_ppo.py (training, checkpoint eval, GIFs)
-sandbox/evaluation.py the fixed eval task set + evaluate() shared by all scripts
-scripts/              run_manual.py, run_mpc.py, evaluate.py, collect_data.py, train_dynamics.py,
-                      data_scaling.py, slurm/ (cluster job scripts)
-tests/
+sandbox/dynamics/     base.py (THE interface), bicycle.py, learned_state.py (MLP), cosmos.py (Cosmos 3),
+                      reactive.py (camera, no imagination)
+sandbox/planner/      sampler, scorer, costmap (shortest drivable distance), mpc, safety, runner,
+                      explore.py (find an object with no map)
+sandbox/perception/   odometry, the car's own map, object detector
+sandbox/rl/           nav_env.py (RL env, reward presets), train_ppo.py
+sandbox/probe.py      CNN: camera frame -> obstacle distances
+sandbox/data/         episode logging and training windows
+sandbox/nurec/        client for NVIDIA's NuRec renderer (real street scenes)
+sandbox/viz/          Rerun drawing, top-down raster, dream view
+sandbox/evaluation.py the fixed 50-task evaluation set
+cosmos_ft/            Cosmos 3 fine-tuning recipe for sandbox clips
+scripts/              demos, evaluation, data collection, training, render/ (Blender), slurm/ (cluster jobs)
+models/               small trained weights (MLP, probe)
+tests/                pytest; one file per area + regression tests for logged bugs
 ```
 
 ## Conventions
 
 - World frame: meters, x right, y up, heading in radians counter-clockwise from +x.
-- State vector (`STATE_FIELDS`): `x, y, heading, speed, steer`, referenced at the rear axle.
-  `steer` is the actual front-wheel angle, which lags the command through a servo model.
+- State: `x, y, heading, speed, steer` at the rear axle; `steer` is the actual front-wheel angle, which lags the command.
 - Actions: `[steering, throttle]` in `[-1, 1]`; positive steering turns left, negative throttle reverses.
-- Car: wheelbase 0.26 m, 0.40 x 0.20 m body, max steer 0.5 rad, max speed 1.0 m/s (indoor
-  default; set `CarParams.max_speed=2.0` for full speed), 20 Hz, 1-step actuation delay, steering
-  and speed lag. Action/state noise is off by default; evaluation turns it on.
-- Camera: 160x96 pinhole, 90 deg horizontal FOV, mounted 0.28 m ahead of the rear axle and 0.12 m
-  up. Objects are extruded from the floor to their height; all objects are taller than the camera.
-
-## Collision model
-
-- The env uses an exact test: the car body rectangle against every box (separating axis test)
-  and circle.
-- The planner will use `Room.sdf()`, a batched signed-distance field, on a 3-disc cover of the
-  car (`car_discs`). The discs fully contain the body, so the disc check is conservative; a test
-  asserts the two agree in that direction.
+- Car: wheelbase 0.26 m, 0.40 x 0.20 m body, max steer 0.5 rad, max speed 1.0 m/s indoors, 20 Hz control, 1-step
+  actuation delay, steering and speed lag. Noise is off by default and on in evaluation.
+- Collisions: the env tests the exact body rectangle; the planner uses a conservative 3-disc cover against the room's
+  signed-distance field (a test checks the cover is conservative).

@@ -1,4 +1,4 @@
-"""Phase 5 step 2: zero-shot test. Can Cosmos3 predict the sandbox camera from a first frame + the motion?
+"""Cosmos zero-shot test. Can Cosmos3 predict the sandbox camera from a first frame + the motion?
 
 For each clip: give the model frame 0 and the AV actions of the car's *actual* motion (so only the video
 model is being tested), then compare its 60 predicted frames with the real ones.

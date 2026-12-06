@@ -152,7 +152,7 @@ for `DependencyNeverSatisfied`.
 
 ## 8. Open-loop reference model used the wrong top speed
 
-**Seen:** First Phase 3 open-loop report: the learned MLP (6.4 cm error at 2 s) looked *better*
+**Seen:** First open-loop report for the learned MLP: the learned MLP (6.4 cm error at 2 s) looked *better*
 than the ground-truth bicycle model (7.7 cm). A learned approximation shouldn't beat the true
 physics that generated the data.
 
@@ -225,7 +225,7 @@ original click as a gray X with a line to the moved goal, and logs how far it mo
 (inside a solid, 6 cm from a wall, touching a box) and `test_snap_goal_leaves_open_goals_alone`.
 
 **Lesson:** Validate goals against what the car can physically do before handing them to
-the planner. Phase 6 (language goals) will need the same treatment for object/relation goals.
+the planner. Language goals (future work) will need the same treatment for object/relation goals.
 
 ---
 

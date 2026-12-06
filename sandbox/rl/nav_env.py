@@ -1,4 +1,4 @@
-"""Goal-reaching env for RL baselines (Phase 4), plus a PPO agent usable by the eval runner.
+"""Goal-reaching env for the PPO stage, plus a PPO agent usable by the eval runner.
 
 Observation (all in the car's own frame, normalized):
   16 range rays (cheap lidar, 3 m)       what's around the car; a real car could carry this

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Phase 5 step 2: Cosmos3-Edge zero-shot on sandbox clips (one 96 GB RTX PRO 6000).
+# Cosmos3-Edge zero-shot on sandbox clips (one 96 GB RTX PRO 6000).
 # One-time setup on the cluster (repo root):
 #   ~/.local/bin/uv pip install -e ".[dev,learn,rl,cosmos]"
 #   .venv/bin/hf auth login        # Hugging Face token (model access); or export HF_TOKEN

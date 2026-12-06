@@ -1,4 +1,4 @@
-"""Phase 4: PPO baseline (stable-baselines3) on the same tasks the planner is evaluated on.
+"""PPO stage: a policy trained with stable-baselines3 on the same tasks the planner is evaluated on.
 
 Trains a policy, saves checkpoints, then for every checkpoint:
   - evaluates it on the fixed eval tasks (success / collision rate)  -> learning curve

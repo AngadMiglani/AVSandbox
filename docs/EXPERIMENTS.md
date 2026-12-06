@@ -240,7 +240,7 @@ zero-shot Cosmos invents scenery (#5). Real camera views are where Cosmos should
 
 ## 6. Collisions from a camera-frame probe instead of the map
 
-**Proposed by:** the spec (Phase 5 step 3): a video model predicts pictures, so the scorer needs a
+**Proposed by:** the spec (Cosmos stage, frame-to-state probe step): a video model predicts pictures, so the scorer needs a
 frame-to-state probe. Chose "front-of-car clearance" as the probe's target (no map needed for safety).
 
 **Change:** `sandbox/probe.py` (CNN: one 160x96 frame -> 9 ray distances + front clearance), model in

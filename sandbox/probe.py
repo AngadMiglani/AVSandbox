@@ -1,4 +1,4 @@
-"""Phase 5 step 3: frame-to-clearance probe.
+"""Frame-to-clearance probe (Cosmos stage): reads obstacle distances from a camera frame.
 
 A video world model predicts *pictures*. The scorer needs to know, for each imagined frame, how close the
 car is to hitting something. This small CNN reads one camera frame and predicts:

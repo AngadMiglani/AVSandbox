@@ -1,4 +1,4 @@
-"""Phase 5 step 5: MPC that plans by imagining *video* (Cosmos3, or the sim-render stand-in).
+"""MPC that plans by imagining *video* (Cosmos3, or the sim-render stand-in).
 
 Stop-and-think-and-go: plan with a few candidates, follow the chosen plan for --replan-every steps, plan
 again. The sim waits while the model thinks. The safety filter uses the fast bicycle model.

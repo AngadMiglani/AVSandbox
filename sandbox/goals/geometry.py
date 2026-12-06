@@ -22,7 +22,7 @@ def goal_distance_points(points: np.ndarray, goal: Goal, room: Room, car: CarPar
     Point targets: euclidean distance to the point.
     Object targets: gap between the car's bumper and the object's surface (approx: SDF of the
     object at the body center minus half the car length), clipped at 0.
-    Relations other than at/near currently use the same distance (refined in Phase 6).
+    Relations other than at/near currently use the same distance (to refine with language goals).
     """
     p = np.asarray(points, dtype=float)
     if isinstance(goal.target, str):

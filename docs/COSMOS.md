@@ -1,4 +1,4 @@
-# Cosmos 3 facts for Phase 5
+# Cosmos 3 facts
 
 Checked 2026-12-01 against NVIDIA's model card, the NIM action docs, and the Cosmos Framework source
 (`github.com/NVIDIA/cosmos-framework`, files named below). Anything marked **assumed** is our choice,

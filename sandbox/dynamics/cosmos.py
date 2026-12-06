@@ -7,7 +7,7 @@ How a prediction works:
   2. The path becomes AV action rows (sandbox/dynamics/cosmos_actions.py, 10 fps).
   3. The video backend imagines what the camera sees along that path, starting from the current frame.
   4. Rollout.states = the commanded path; Rollout.frames = the imagined video at the backend's fps.
-     A frame-to-clearance probe (Phase 5 step 3) turns the frames into extras["clearance"].
+     A frame-to-clearance probe (sandbox/probe.py) turns the frames into extras["clearance"].
 
 Backends:
   SimRenderBackend  a stand-in "perfect video model" that renders the path with the sandbox camera.
