@@ -168,7 +168,7 @@ class RerunViz:
         reference_states: (H, D) the chosen plan rolled through the true physics. When the planner
         uses a learned model, the gap between this and the chosen (imagined) path is the model's
         error, live. Works for any DynamicsModel that predicts states; video-only models are
-        drawn in Phase 5.
+        drawn by the dream view (log_dream).
         """
         from sandbox.goals.geometry import body_centers
 

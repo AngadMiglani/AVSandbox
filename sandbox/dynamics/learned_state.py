@@ -1,4 +1,4 @@
-"""Learned state dynamics: a small MLP trained on driving logs (Phase 3).
+"""Learned state dynamics: a small MLP trained on driving logs.
 
 Input per step:  speed + the last HIST applied commands (the newest is the action being applied).
 Output per step: motion in the car's own frame (forward, left, dheading, dspeed).

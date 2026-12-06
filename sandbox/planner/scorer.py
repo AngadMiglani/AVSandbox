@@ -80,7 +80,7 @@ class Scorer:
     def score(self, rollout: Rollout, actions: np.ndarray, goal: Goal, prev_action: np.ndarray | None = None,
               start_state: np.ndarray | None = None) -> ScoreResult:
         if rollout.states is None:
-            raise NotImplementedError("video rollouts need a frame-to-state probe (Phase 5)")
+            raise NotImplementedError("video rollouts need a frame-to-state probe (sandbox/probe.py)")
         w, car = self.w, self.car
         S = rollout.states  # (N, H, D)
         N, H, _ = S.shape

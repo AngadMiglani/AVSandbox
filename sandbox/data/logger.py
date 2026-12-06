@@ -2,7 +2,7 @@
 
 episodes/<episode_id>/
   meta.json        room, seed, car params, goal, policy, outcome
-  frames/000000.png first-person RGB (optional; Phase 5 needs them, Phase 3 doesn't)
+  frames/000000.png first-person RGB (optional; video models need them, the MLP doesn't)
   steps.parquet    one row per step
 
 Row k holds the state *before* step k, the command sent at step k, and what happened during

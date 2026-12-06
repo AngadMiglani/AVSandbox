@@ -10,8 +10,10 @@ the imagined futures, execute the first action of the best one, replan (MPC). Th
 goal is to make the dynamics model a fine-tuned NVIDIA Cosmos 3 video world model; everything
 before that exists so the planner, scorer and visualization are proven when it plugs in.
 
-The full build spec (phases 1-6 and their "Done when" checks) is in `docs/SPEC.md`.
-Current status is the table at the top of `README.md`.
+The work is in two stages: **PPO** (a policy learned with reinforcement learning, `sandbox/rl/`) and
+**Cosmos** (planning by imagining futures with a swappable dynamics model, `sandbox/planner/` +
+`sandbox/dynamics/`). The design spec (interfaces, data schema, metrics, per-stage checks) is in `docs/SPEC.md`;
+measured results are in `README.md` and `docs/EXPERIMENTS.md`.
 
 ## The rule that matters most
 
@@ -58,7 +60,7 @@ sandbox/viz/             rerun_viz.py (all Rerun drawing lives here), topdown.py
 scripts/                 run_manual.py, run_mpc.py, evaluate.py, collect_data.py, train_dynamics.py,
                          data_scaling.py
 tests/                   pytest; one file per area + regression tests for logged bugs
-docs/SPEC.md             the build spec (phases, interfaces, data schema, eval metrics)
+docs/SPEC.md             the design spec (the two stages, interfaces, data schema, eval metrics)
 docs/COMPUTE.md          Duke compute options (CS cluster, DCC, VCM) + scripts/slurm/ job scripts
 docs/EXPERIMENTS.md      every design idea tried (esp. the user's): change, command, measured result
 docs/BUGS.md             every bug fixed: symptom, cause, fix, verification, regression test
@@ -79,15 +81,15 @@ docs/BUGS.md             every bug fixed: symptom, cause, fix, verification, reg
 - Logged commands are what was *sent*; `dataset.py` shifts them by `delay_steps` to get what
   was *applied*. Compare models against per-episode car params (collection randomizes top speed).
 - Rerun views have y down; `rerun_viz.py` flips y. Don't log to Rerun from anywhere else.
-- Simple and readable over clever. CPU-only through Phase 4; no GPU tooling or Cosmos
-  weights before Phase 5. If a library API is uncertain (Rerun, Cosmos), read its docs or
-  inspect the installed package instead of guessing.
+- Simple and readable over clever. Everything except Cosmos must run on a laptop CPU; GPU code
+  stays behind the Cosmos model and the cluster scripts. If a library API is uncertain (Rerun,
+  Cosmos), read its docs or inspect the installed package instead of guessing.
 
 ## Workflow rules
 
-1. **One phase at a time.** Don't start the next phase until the current one meets its
-   "Done when" checks. After each phase: run tests, run the demo, summarize what works and
-   what doesn't, and stop for the user.
+1. **One piece at a time.** Don't start the next piece of work until the current one passes its
+   checks (see `docs/SPEC.md`). After each piece: run tests, run the demo, summarize what works
+   and what doesn't, and stop for the user.
 2. **Commit often**, in small working steps, with descriptive messages. Commits in this repo
    are authored with the repo-local git config (`user.email` is the owner's GitHub noreply address,
    set locally since the repo went public; don't change it).
@@ -113,4 +115,4 @@ docs/BUGS.md             every bug fixed: symptom, cause, fix, verification, reg
   isn't on PATH.
 - The geodesic field is built once per goal (10-35 ms); that is the max planning time in eval.
 - `snap_goal` moves point goals that are inside solids or hugging walls; any new way of
-  setting goals (Phase 6 language goals) must validate goals the same way.
+  setting goals (e.g. future language goals) must validate goals the same way.

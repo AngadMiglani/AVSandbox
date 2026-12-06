@@ -5,13 +5,13 @@ Researched 2026-12-01 from Duke's public docs (links below). Things the docs don
 
 ## What this project needs
 
-| Phase | Compute | Laptop OK? |
+| Part | Compute | Laptop OK? |
 |---|---|---|
-| 1-3 (sandbox, MPC, MLP dynamics) | CPU, minutes | yes |
-| 4 (PPO) | CPU, ~10-20 min per 2M-step run on 4 cores | yes; a CPU node with 16+ cores runs several variants at once |
-| 5 (Cosmos3-Edge 4B) | one large-memory GPU: zero-shot inference may fit in 48 GB; LoRA fine-tuning wants ~80 GB-class | **no** |
+| sandbox, MPC with bicycle / MLP dynamics | CPU, minutes | yes |
+| PPO | CPU, ~10-20 min per 2M-step run on 4 cores | yes; a CPU node with 16+ cores runs several variants at once |
+| Cosmos (Cosmos3-Edge 4B) | one large-memory GPU: zero-shot inference may fit in 48 GB; LoRA fine-tuning wants ~80 GB-class | **no** |
 
-So the cluster matters for Phase 5, and it's a nice speedup for Phase 4 sweeps.
+So the cluster matters for Cosmos, and it's a nice speedup for PPO sweeps.
 
 ## Your options, best fit first
 
@@ -37,8 +37,8 @@ So the cluster matters for Phase 5, and it's a nice speedup for Phase 4 sweeps.
 
   | GPU | memory | count | useful for |
   |---|---|---|---|
-  | RTX PRO 6000 | 96 GB | 20 | **Phase 5 fine-tuning** |
-  | RTX A6000 | 48 GB | 16 | Phase 5 zero-shot / probe training |
+  | RTX PRO 6000 | 96 GB | 20 | **Cosmos fine-tuning** |
+  | RTX A6000 | 48 GB | 16 | Cosmos zero-shot / probe training |
   | RTX 5000 Ada | 32 GB | 5 | |
   | RTX A5000 | 24 GB | 124 | small models |
   | V100 / P100 / 2080 Ti | 32 / 12 / 11 GB | 10 / 26 / 30 | small models |
@@ -63,7 +63,7 @@ So the cluster matters for Phase 5, and it's a nice speedup for Phase 4 sweeps.
 - **GPU partitions** ([partitions](https://dcc.duke.edu/dcc/partitions)):
   - `gpu-common`: Duke-owned GPUs (RTX 5000 Ada 32 GB, A5000 24 GB, 2080 Ti), max 2 days.
   - `scavenger-gpu`: lab-owned GPUs incl. 48 GB A6000 / RTX 6000 Ada, preemptible, max 7 days.
-  - `h200-shared`: **H200 141 GB** (72 GPUs), by request form, max 2 days. The best Phase 5 option
+  - `h200-shared`: **H200 141 GB** (72 GPUs), by request form, max 2 days. The best Cosmos option
     if you get a PI's allocation.
   - A100 80 GB / H100 94 GB nodes exist but belong to specific labs.
 - Course-only DCC access can't use `common` / `gpu-common`.
@@ -87,10 +87,10 @@ research and education. **Unverified**; see https://ncshare.org.
 1. **Done:** logged in and listed the GPU types (table above).
    **Done (2026-12-01):** repo cloned on the cluster, 75/75 tests pass, and `gpu_check.sbatch` with
    `--gres=gpu:rtx_pro_6000:1` got an *NVIDIA RTX PRO 6000 Blackwell Max-Q* (97,887 MiB), driver
-   595.84 / CUDA 13.2, `torch 2.15.0+cu132`, `cuda True`. Note for Phase 5: Blackwell is compute
+   595.84 / CUDA 13.2, `torch 2.15.0+cu132`, `cuda True`. Note for Cosmos: Blackwell is compute
    capability 12.x, so any compiled CUDA extensions (flash-attention, Transformer Engine) need
    builds that support it.
-2. **Done:** the repo runs on the cluster (setup below); Phase 5 jobs are in `scripts/slurm/`.
+2. **Done:** the repo runs on the cluster (setup below); the Cosmos jobs are in `scripts/slurm/`.
 3. **Optional:** for H200s on the DCC or a research home for the project, ask a professor whose work is
    close (robotics, RL, world models, vision) about advising it.
 
@@ -136,7 +136,7 @@ Rerun, or rely on the GIFs and tables the scripts write.
 - `/tmp` on the nodes is a RAM disk (tmpfs): big temporary files there count against the job's memory
   (an Apptainer image build OOM-killed a 32 GB job). Use `/usr/xtmp/$USER/...` for those.
 - Apptainer is installed (`apptainer pull docker://...` runs Docker images without root); Docker isn't.
-- `scripts/slurm/night.sh` queues all the Phase 5 jobs at once. Run `git pull` *before* it: bash
+- `scripts/slurm/night.sh` queues all the Cosmos jobs at once. Run `git pull` *before* it: bash
   reads a script as it runs, so a pull inside it doesn't apply to the run already started.
 - Blender (headless rendering, docs/RENDER.md): `bash scripts/render/install_blender.sh` installs the pinned
   4.5.17 LTS tarball to `/usr/xtmp/$USER/blender` (no root). Cycles finds the RTX PRO 6000 via OptiX; Eevee runs

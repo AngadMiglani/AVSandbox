@@ -1,6 +1,6 @@
 """Closed-loop episode runner: env + planner + safety filter (+ optional visualizer).
 
-Shared by run_mpc.py, evaluate.py and (Phase 3) collect_data.py.
+Shared by run_mpc.py, evaluate.py and collect_data.py.
 """
 
 from __future__ import annotations

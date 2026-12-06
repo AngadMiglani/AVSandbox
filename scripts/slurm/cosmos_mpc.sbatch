@@ -1,5 +1,5 @@
 #!/bin/bash
-# Phase 5 step 5: MPC planning with Cosmos3-Edge imagined video (stop-and-think-and-go).
+# MPC planning with Cosmos3-Edge imagined video (stop-and-think-and-go).
 # Usage: ROOM=corridor COLLISION=map sbatch scripts/slurm/cosmos_mpc.sbatch
 #SBATCH --job-name=rc-cosmos-mpc
 #SBATCH --partition=compsci-gpu

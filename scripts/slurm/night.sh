@@ -1,5 +1,5 @@
 #!/bin/bash
-# Queue all of tonight's Phase 5 cluster work (run on the login node from the repo root).
+# Queue all of tonight's Cosmos cluster work (run on the login node from the repo root).
 #   bash scripts/slurm/night.sh
 set -euo pipefail
 git pull --ff-only
