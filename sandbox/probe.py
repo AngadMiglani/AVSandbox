@@ -134,7 +134,12 @@ def metrics(pred: np.ndarray, true: np.ndarray) -> dict:
                 false_alarm=float(flagged[true[:, N_RAYS] > 0.15].mean()))
 
 
-def train(frames: int, epochs: int, out: Path, seed: int = 0, batch: int = 128, lr: float = 2e-3, device=None):
+def train(frames: int, epochs: int, out: Path, seed: int = 0, batch: int = 128, lr: float = 2e-3, device=None,
+          extra: str | None = None, extra_val_rooms: int = 1, extra_eval: str | None = None):
+    """extra: an npz of realistic samples (X (N, 96, 160, 3) uint8, Y (N, 10), room (N,); scripts/render/
+    probe_room_data.py pack) mixed into training (EXPERIMENTS #13); its last `extra_val_rooms` rooms are held out as a
+    second validation set. extra_eval: another such npz (e.g. held-out-room grid frames) reported after training.
+    Default (no extra): raycaster frames only, as before."""
     import torch
 
     device = device or ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
@@ -148,6 +153,16 @@ def train(frames: int, epochs: int, out: Path, seed: int = 0, batch: int = 128, 
         Xva, Yva = make_dataset(max(frames // 10, 500), seed + 10_000)  # different rooms/poses
         out.mkdir(parents=True, exist_ok=True)
         np.savez(cache, Xtr=Xtr, Ytr=Ytr, Xva=Xva, Yva=Yva)
+    Xva2 = Yva2 = None
+    if extra:
+        e = np.load(extra)
+        names = sorted(set(e["room"].tolist()))
+        val_rooms = set(names[-extra_val_rooms:]) if extra_val_rooms else set()
+        va = np.isin(e["room"], list(val_rooms))
+        Xtr, Ytr = np.concatenate([Xtr, e["X"][~va]]), np.concatenate([Ytr, e["Y"][~va]])
+        Xva2, Yva2 = e["X"][va], e["Y"][va]
+        print(f"extra realistic data: {int((~va).sum())} train frames from {len(names) - len(val_rooms)} rooms, "
+              f"{int(va.sum())} val frames from {sorted(val_rooms)}")
     print(f"data: {len(Xtr)} train / {len(Xva)} val frames ({time.perf_counter() - t0:.0f}s), device {device}")
     torch.manual_seed(seed)
     model = build_model().to(device)
@@ -175,12 +190,22 @@ def train(frames: int, epochs: int, out: Path, seed: int = 0, batch: int = 128, 
             sched.step()
             losses.append(loss.item())
         m = metrics(predict(model, Xva, device), Yva)
+        if Xva2 is not None and len(Xva2):
+            m2 = metrics(predict(model, Xva2, device), Yva2)
+            m.update({f"real_{k}": v for k, v in m2.items()})
+            print(f"           realistic val: ray MAE {100 * m2['ray_mae_m']:.1f} cm  clearance MAE "
+                  f"{100 * m2['clear_mae_m']:.1f} cm  danger recall {m2['danger_recall']}  false alarms "
+                  f"{m2['false_alarm']:.2f}", flush=True)
         history.append(dict(epoch=ep + 1, loss=float(np.mean(losses)), **m))
         print(f"epoch {ep + 1:2d}  loss {np.mean(losses):.4f}  val ray MAE {100 * m['ray_mae_m']:.1f} cm  clearance MAE "
               f"{100 * m['clear_mae_m']:.1f} cm (near walls {100 * (m['clear_mae_near_m'] or 0):.1f})  danger recall "
               f"{m['danger_recall']:.2f}  false alarms {m['false_alarm']:.2f}", flush=True)
     out.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), out / "probe.pt")
+    if extra_eval:
+        e = np.load(extra_eval)
+        history.append(dict(extra_eval=extra_eval, **metrics(predict(model, e["X"], device), e["Y"])))
+        print(f"extra eval ({extra_eval}): {history[-1]}", flush=True)
     (out / "history.json").write_text(json.dumps(history, indent=1))
     print(f"saved {out / 'probe.pt'} ({time.perf_counter() - t0:.0f}s total)")
     return model, history
@@ -223,8 +248,12 @@ def main():
     ap.add_argument("--out", default="outputs/probe")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default=None)
+    ap.add_argument("--extra", default=None, help="npz of realistic samples to mix in (EXPERIMENTS #13)")
+    ap.add_argument("--extra-val-rooms", type=int, default=1, help="rooms of --extra held out for validation")
+    ap.add_argument("--extra-eval", default=None, help="npz to evaluate after training (e.g. held-out rooms)")
     args = ap.parse_args()
-    train(args.frames, args.epochs, Path(args.out), args.seed, device=args.device)
+    train(args.frames, args.epochs, Path(args.out), args.seed, device=args.device, extra=args.extra,
+          extra_val_rooms=args.extra_val_rooms, extra_eval=args.extra_eval)
 
 
 if __name__ == "__main__":

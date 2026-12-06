@@ -9,7 +9,8 @@
 
 <dir>/states/clip_<i>.npz: states (121, 5), source, seed, contact_steps.  <dir>/poses.npz: world (N, 3) camera-pose
 inputs (rear-axle x, y, heading in the Blender scene) for frames 0..60 of every clip, clip/frame indices, floor_z.
-<dir>/clips/clip_<i>.npz: the usual Clip (frames (61, 480, 832, 3) uint8 + states).  <dir>/summary.json: v2 stats.
+<dir>/clips/clip_<seed>.npz: the usual Clip (frames (61, 480, 832, 3) uint8 + states), named by the clip's seed so
+clips from many rooms can share one ft_data folder (seeds are unique across rooms).  <dir>/summary.json: v2 stats.
 """
 
 from __future__ import annotations
@@ -78,8 +79,8 @@ def pack(a):
     (out / "clips").mkdir(exist_ok=True)
     rows, missing = [], 0
     for i in np.unique(clip_idx):
-        target = out / "clips" / f"clip_{i:05d}.npz"
         d = np.load(out / "states" / f"clip_{i:05d}.npz")
+        target = out / "clips" / f"clip_{int(d['seed']):05d}.npz"
         idx = np.flatnonzero(clip_idx == i)
         paths = [frames_dir / frame_name(int(k)) for k in idx]
         if not all(p.exists() for p in paths):

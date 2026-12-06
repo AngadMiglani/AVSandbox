@@ -116,13 +116,29 @@ def object_goal_room(name: str) -> Room:
     return room
 
 
+def realistic_room(room_dir: str, grid: str = "grid"):
+    """EXPERIMENTS #13 driving test in a held-out Infinigen room: the referee is the room's floor plan (FloorplanRoom),
+    the goal is a real object of the room (<dir>/goal.json, scripts/render/set_goal.py) and the camera is the
+    prerendered driving grid (PrerenderedCamera, <dir>/grid). Returns (room, goal info, camera)."""
+    from sandbox.render.floorplan_room import add_goal_object, load_floorplan_room
+    from sandbox.render.prerendered import PrerenderedCamera
+
+    d = Path(room_dir)
+    g = json.loads((d / "goal.json").read_text())
+    room = add_goal_object(load_floorplan_room(d / "camera" / "floorplan.npz"), g["name"], g["slab_min_xy"],
+                           g["slab_max_xy"])
+    room.goal = Goal(g["name"], relation="near", tolerance_m=0.3)
+    room.start = tuple(g["start"])
+    return room, g, PrerenderedCamera(d / grid)
+
+
 def make_detector(kind: str):
     from sandbox.perception.detector import ColorDetector, OwlDetector
 
     return ColorDetector("red") if kind == "color" else OwlDetector()
 
 
-def build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng, detector=None):
+def build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng, detector=None, query=None):
     agent = _build_agent(cond, env, car, probe, args, rng)
     if args.goal == "object" and cond.startswith("camera"):
         from sandbox.perception.odometry import WheelGyroSensors
@@ -132,7 +148,7 @@ def build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng, dete
 
         cfg = ExploreConfig(own_map_collisions=args.own_map != "off", blind_check=args.own_map
                             if args.own_map != "off" else "reverse")
-        return ObjectSeekingAgent(agent, probe, detector, args.query, car, COSMOS_CAMERA,
+        return ObjectSeekingAgent(agent, probe, detector, query or args.query, car, COSMOS_CAMERA,
                                   sensors=WheelGyroSensors(car, seed=args.seed), config=cfg)
     return agent
 
@@ -150,8 +166,10 @@ def _build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng):
     if cond == "camera_reactive":
         model = ReactiveProbeDynamics(probe, car)
     elif cond == "camera_imagine_sim":
-        model = CosmosDynamics(SimRenderBackend(env.room, COSMOS_CAMERA), probe=probe, seed=args.seed,
-                               clearance_mode=args.clearance, car=car)
+        sim = SimRenderBackend(env.room, COSMOS_CAMERA)
+        if type(env.camera).__name__ == "PrerenderedCamera":
+            sim.camera = env.camera  # realistic room: perfect imagination = the prerendered frames of the future poses
+        model = CosmosDynamics(sim, probe=probe, seed=args.seed, clearance_mode=args.clearance, car=car)
     elif cond == "camera_cosmos":
         model = CosmosDynamics(DiffusersBackend(args.cosmos_model, steps=args.cosmos_steps), probe=probe, seed=args.seed,
                                clearance_mode=args.clearance, car=car)
@@ -165,6 +183,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--conditions", nargs="+", default=CONDITIONS[:4], choices=CONDITIONS)
     ap.add_argument("--rooms", nargs="+", default=list_rooms())
+    ap.add_argument("--grid", default="grid", help="--room-dir: which prerendered grid folder (grid, grid20, ...)")
+    ap.add_argument("--room-dir", nargs="+", default=None,
+                    help="held-out realistic rooms (EXPERIMENTS #13): <dir> with camera/floorplan.npz, goal.json and "
+                         "a prerendered grid/; replaces --rooms. --goal object needs --detector owl (query from goal.json)")
     ap.add_argument("--seconds", type=float, default=40.0)
     ap.add_argument("--candidates", type=int, default=12)
     ap.add_argument("--horizon", type=int, default=40)
@@ -203,11 +225,21 @@ def main():
     car = CarParams()
     detector = make_detector(args.detector) if args.goal == "object" else None
     rows = []
+    if args.room_dir and args.goal == "object" and args.detector != "owl":
+        raise SystemExit("realistic rooms: the goal is a real object, use --detector owl")
     for cond in args.conditions:
-        for room in args.rooms:
-            env = RCCarEnv(object_goal_room(room) if args.goal == "object" else room, car_params=car, camera_params=COSMOS_CAMERA, max_steps=int(args.seconds / car.dt))
+        for room in args.room_dir or args.rooms:
+            query = None
+            if args.room_dir:
+                spec, ginfo, cam = realistic_room(room, args.grid)
+                query, room = ginfo["query"], Path(room).name
+            else:
+                spec = object_goal_room(room) if args.goal == "object" else room
+            env = RCCarEnv(spec, car_params=car, camera_params=COSMOS_CAMERA, max_steps=int(args.seconds / car.dt))
+            if args.room_dir:
+                env.camera = cam
             env.reset(seed=args.seed)
-            agent = build_agent(cond, env, car, probe, args, np.random.default_rng(args.seed), detector)
+            agent = build_agent(cond, env, car, probe, args, np.random.default_rng(args.seed), detector, query)
             viz, on_step, recorder = None, None, None
             if args.video:
                 recorder = DriveRecorder(env, car, f"{cond} in {room}: the car sees only the camera "
