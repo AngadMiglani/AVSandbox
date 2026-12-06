@@ -12,7 +12,7 @@ A software-only sandbox for a virtual 1/10-scale self-driving RC car, used to co
 MIT licensed ([LICENSE](LICENSE)). Docs: [SPEC](docs/SPEC.md) (design and interfaces),
 [EXPERIMENTS](docs/EXPERIMENTS.md) (every idea tried, with measured results), [BUGS](docs/BUGS.md) (every bug fixed
 and why), [COSMOS](docs/COSMOS.md) (Cosmos 3 facts and fine-tuning), [NUREC](docs/NUREC.md) (real reconstructed street
-scenes), [RENDER](docs/RENDER.md) (3D renders), [COMPUTE](docs/COMPUTE.md) (running on Duke's clusters),
+scenes), [COMPUTE](docs/COMPUTE.md) (running on Duke's clusters),
 [AGENTS](AGENTS.md) (guide for coding agents).
 
 ## See it drive
@@ -32,10 +32,6 @@ right: Cosmos.
 
 ![Cosmos zero-shot in the corridor](media/cosmos_zero_shot_corridor.gif)
 ![Cosmos zero-shot in a random room](media/cosmos_zero_shot_random_room.gif)
-
-**The 3D car** for demo renders (Blender, built from code: front wheels steered to -0.5, 0, +0.5 rad).
-
-![procedural RC car](media/rc_car_render.jpg)
 
 Renders of the real NuRec street scenes are not included: NVIDIA's dataset license doesn't allow redistributing them.
 
@@ -205,7 +201,7 @@ sandbox/nurec/        client for NVIDIA's NuRec renderer (real street scenes)
 sandbox/viz/          Rerun drawing, top-down raster, dream view
 sandbox/evaluation.py the fixed 50-task evaluation set
 cosmos_ft/            Cosmos 3 fine-tuning recipe for sandbox clips
-scripts/              demos, evaluation, data collection, training, render/ (Blender), slurm/ (cluster jobs)
+scripts/              demos, evaluation, data collection, training, slurm/ (cluster jobs)
 models/               small trained weights (MLP, probe)
 tests/                pytest; one file per area + regression tests for logged bugs
 ```

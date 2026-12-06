@@ -6,6 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md` (planned) | planned |
 | 12 | 2026-12-05 | Dataset v2: Cosmos fine-tuning clips with crashes, near-misses, recovery, looking around (not expert-only) | `make_clips.py --v2 [--mix ...]` | built, not yet trained |
 | 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` | v1 (sim, no imagination, color detector): 3/6, 0 crashes |
 | 6 | 2026-12-01 | Collisions from a camera-frame probe instead of the map (video MPC) | `run_cosmos_mpc.py --collision probe` | measured (sim stand-in): 2/3 rooms, doorway stuck; 0 crashes |
@@ -14,6 +15,32 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 | 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | measured: 52% -> 76%, timeouts 28% -> 4% |
 | 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | measured: 52% -> 64%, doorway 9 -> 20 of 31 |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
+
+---
+
+## 13. Realistic Blender rooms as the world Cosmos drives in (not display renders)
+
+**Proposed by:** the user (2026-12-05): "i was more saying blender for a more realistic model of a room, so that we can
+test cosmos on it." (Clarifies the render work, docs/RENDER.md: the point is realistic test worlds, not pretty
+replays; the procedural car render was dropped from the README.)
+
+**Problem it targets:** our raycaster rooms are flat-colored boxes and cylinders. Cosmos was trained on real video, so
+it is far out of distribution here (zero-shot it turns the corridor into an outdoor road within 3 s), and a real
+detector can't recognize a "backpack" that is a red cylinder (#11). NuRec gives realistic *streets*, but only near the
+recorded path and with no indoor rooms.
+
+**Plan (as options; the raycaster stays the default world):**
+- Room source: a realistic indoor scene dataset (HSSD, 3D-FRONT, or procedural Infinigen indoors; R4-R6 in
+  RENDER.md), licenses checked and recorded before download, gated datasets never bypassed.
+- Camera: render the car's camera (832x480, same mount height and field of view as the sim) in Blender headless on the
+  cluster, one frame per control step (Eevee for speed; measure frames/s first).
+- Physics and evaluation: the car still moves with the bicycle model; collisions and success come from a floor-plan
+  slice of the room's meshes, used only by the referee, never by the car.
+- Goals are real objects in the scene ("backpack", "chair"), so OWLv2 does actual object recognition (#11).
+- Then: the #9/#11 comparison (no imagination / perfect imagination / Cosmos zero-shot / Cosmos fine-tuned) in these
+  rooms, and fine-tuning clips rendered there (dataset v2 in realistic rooms).
+
+**Run / Result:** pending.
 
 ---
 

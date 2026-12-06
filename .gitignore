@@ -10,3 +10,6 @@ outputs/
 *.rrd
 .DS_Store
 checkpoints/
+
+# Claude Code agent worktrees
+.claude/worktrees/
