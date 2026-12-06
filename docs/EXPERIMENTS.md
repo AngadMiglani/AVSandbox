@@ -393,6 +393,8 @@ higher is better; "frozen" = repeating frame 0):
 
 **Fine-tuned (2026-12-05, world scale 10, same clips):** 2,500 / 5,000 / 7,500 steps: 21.2 / 22.4 / **24.5** dB at
 1 s, 16.8 / 17.0 / **18.5** at 3 s, 16.5 / 16.6 / **17.0** at 6 s. Fine-tuning fixes what zero-shot couldn't.
+**Unseen rooms (24 clips in new random rooms, `--held-out`):** fine-tuned 24.3 / 18.4 / 17.6 dB vs zero-shot
+18.7 / 14.6 / 14.2 vs frozen 18.1 / 15.2 / 14.8: it generalizes to new layouts of the same style.
 
 **Takeaway:** no real difference: both scales are within ~0.5 dB of just repeating the first frame,
 so zero-shot quality doesn't depend on the scale. The GIFs show why: the camera turns the right way,

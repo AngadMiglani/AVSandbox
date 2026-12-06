@@ -87,6 +87,11 @@ car's actual motion as AV actions, 60 predicted frames compared with the real on
   24.5 / 18.5 / 17.0** (full res 22.9 / 18.0 / 16.7). Every checkpoint beats both zero-shot and the frozen frame, and
   more training is better throughout: +7 dB over zero-shot at 1 s, +3.5 dB at 6 s. 25 s per 60-frame clip on an
   A5000 (`outputs/cosmos/ft_eval/iter_*` on the cluster).
+- **Unseen rooms** (`cosmos_zero_shot.py --held-out --clips 24`: freshly generated random rooms, seeds 60000+,
+  layouts in no training set; 7 of the 8 clips above are in rooms the fine-tune saw): fine-tuned (7,500 steps) coarse
+  PSNR **24.3 / 18.4 / 17.6** at 1 / 3 / 6 s vs zero-shot 18.7 / 14.6 / 14.2 and frozen 18.1 / 15.2 / 14.8. Same as
+  in the seen rooms (24.5 / 18.5 / 17.0): the gain is not memorized layouts; it carries over to new rooms of the same
+  style (~3.6x lower MSE than zero-shot at 1 s). New *looks* (realistic rooms) are untested: EXPERIMENTS #13.
 - **What the GIFs show** (`outputs/cosmos/zero_shot/*.gif` on the cluster):
   - Motion direction is right. Turns move the scene the right way, so the action encoding works.
   - Appearance drifts once new parts of the room come into view: wrong colors and objects, a person,
