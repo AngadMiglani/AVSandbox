@@ -42,3 +42,41 @@ SCRIPT=scripts/render/car_still.py ARGS="--out outputs/render/car_steer --qualit
   faces sit exactly on the 0.20 m collision width.
 - Still render: three cars at -0.5 / 0 / +0.5 rad, isometric + top views, Cycles OptiX 64 samples, 1280x720:
   9.4 s for both views.
+
+## Realistic rooms for Cosmos (EXPERIMENTS #13, step 1 done 2026-12-05)
+
+**What and why:** realistic indoor rooms for the car to drive in, so Cosmos is tested on images like the real video it
+was trained on (our raycaster rooms are flat-colored boxes; zero-shot Cosmos turns them into an outdoor road), and so a
+real detector can recognize real objects. Rooms come from **Infinigen** (Princeton, BSD-3-Clause, procedural: no
+downloaded assets; licenses of the alternatives in `docs/DATASETS.md`). The car still moves with the bicycle model; a
+floor-plan slice of the room's meshes is the **referee** (collisions, success) and is never shown to the car.
+
+```bash
+srun -p compsci -c 8 --mem 32G -t 1:00:00 bash scripts/render/install_infinigen.sh   # once: infinigen==1.26.0 -> /usr/xtmp/$USER/infinigen
+sbatch scripts/slurm/infinigen_room.sbatch                                          # one living room (CPU) -> outputs/blender_rooms/room_livingroom_rand_0/
+R=outputs/blender_rooms/room_livingroom_rand_0
+SCRIPT=scripts/render/room_camera.py ARGS="--blend $R/infinigen/scene.blend --out $R/camera --poses 4" \
+  sbatch --gres=gpu:a5000:1 scripts/slurm/render.sbatch                             # floor plan + car camera (Eevee, Cycles) + top view
+python scripts/render/plot_floorplan.py $R/camera/floorplan.npz                     # floor plan PNG (laptop)
+```
+
+- Install: Python-module Infinigen (bundles `bpy 4.2.0`), Python 3.11 via uv, all under `/usr/xtmp/$USER/infinigen`.
+  The rooms are opened and rendered by our Blender 4.5.17 (reads the 4.2 `.blend`).
+- Room (`room_livingroom_rand`, seed 0, 4 CPUs): **21 s** to generate (TV + cabinet, rug + coffee table, wall shelves,
+  bookcase, tall cabinet, plant, window, door); Infinigen's own 960x540 Cycles overview on CPU took 6.7 min more; job
+  total 7 min 21 s, **peak 3.2 GB**. (Infinigen's camera needs an integer sensor width, so 832x480 fails there; the
+  car camera is set up by our script.)
+- Floor plan (`sandbox/render/room_slice.py`, tests in `tests/test_room_slice.py`): 981k triangles from 72 objects
+  -> floor at z = 0, room 20.9 m2 (4.2 x 6.4 m), 4.2 m2 of it blocked in the car's 0.02-0.15 m slab, 7.5 m2 with
+  >= 0.3 m clearance; 22 s in Blender's Python. Checked by eye against the straight-down render: TV cabinet, wall
+  cabinet, coffee-table legs (the top is above the car), bench, plant pot and the diagonal corner wall all line up.
+- Car camera (832x480, 90 deg, 0.12 m up, 0.28 m ahead of the axle), 4 poses, RTX A5000:
+
+  | engine | per frame | look |
+  |---|---|---|
+  | Cycles (OptiX), 64 samples, denoised | 27.7 s (first 29.4 s) | photographic: soft shadows, real colors |
+  | Eevee Next, 16 samples | 61-84 s (first 315 s) | flatter, washed-out colors |
+
+  Both are far too slow for driving (a 40 s drive at 20 Hz is 800 frames; Cosmos needs a frame every 0.1 s of
+  imagined time). Most of it is likely per-render scene sync of ~1M triangles, not sampling; step 2 starts there
+  (Cycles persistent data, fewer samples + denoising, render only at the 10 Hz Cosmos rate).
