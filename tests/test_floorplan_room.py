@@ -1,0 +1,100 @@
+"""EXPERIMENTS #13 step 2: a Room from a realistic room's floor plan, and pose-file chunking."""
+
+import numpy as np
+import pytest
+
+from sandbox.env.car import CarParams, CarState
+from sandbox.env.room import free_space_grid, sample_start_goal
+from sandbox.render.batch import chunk_bounds, nearest_pose, pose_grid
+from sandbox.render.floorplan_room import merge_rectangles, room_from_grid
+
+
+def synthetic(res=0.05):
+    """A 4 x 3 m room (outside = 0.25 m border of blocked cells), a 0.5 x 0.5 m table in the middle, a cabinet against
+    the east wall."""
+    nx, ny = int(4.5 / res), int(3.5 / res)
+    blocked = np.zeros((nx, ny), bool)
+    b = int(0.25 / res)
+    blocked[:b], blocked[-b:], blocked[:, :b], blocked[:, -b:] = True, True, True, True
+    i0, j0 = int(2.0 / res), int(1.5 / res)
+    blocked[i0:i0 + 10, j0:j0 + 10] = True  # table: x 2.0-2.5, y 1.5-2.0
+    blocked[-b - 8:-b, int(1.0 / res):int(2.0 / res)] = True  # cabinet touching the east wall
+    return blocked
+
+
+def test_merge_rectangles_covers_exactly_the_mask():
+    rng = np.random.default_rng(0)
+    m = rng.random((30, 20)) < 0.4
+    cover = np.zeros(m.shape, int)
+    for i0, j0, i1, j1 in merge_rectangles(m):
+        cover[i0:i1, j0:j1] += 1
+    assert (cover == m).all()  # every True cell exactly once, no False cell
+    assert len(merge_rectangles(np.ones((10, 7), bool))) == 1
+
+
+def test_sdf_matches_the_grid_and_the_boxes():
+    res = 0.05
+    blocked = synthetic(res)
+    room = room_from_grid(blocked, res)
+    assert room.size == pytest.approx((blocked.shape[0] * res, blocked.shape[1] * res))
+    assert room.sdf(np.array([2.25, 1.75])) < 0  # inside the table
+    assert room.sdf(np.array([2.25, 1.0])) == pytest.approx(0.5, abs=res)  # 0.5 m south of the table
+    assert room.sdf(np.array([1.0, 1.0])) == pytest.approx(0.75, abs=res)  # 0.75 m from the west wall
+    assert room.sdf(np.array([-1.0, 1.0])) < -0.9  # beyond the grid: deep in the wall
+    pts = np.random.default_rng(1).uniform([0.3, 0.3], [4.2, 3.2], (500, 2))
+    box_sdf = room.sdf_per_solid(pts).min(-1)  # the min over the merged boxes (Room's own sdf)
+    assert np.abs(room.sdf(pts) - box_sdf).max() < res  # agree to within a cell
+
+
+def test_collisions_objects_and_walls_from_the_grid():
+    res = 0.05
+    room = room_from_grid(synthetic(res), res)
+    car = CarParams()
+    names = {o.name.split("_")[0] for o in room.named_objects}
+    assert names == {"furniture"}  # the table is an object; the cabinet touches the wall, so it's wall
+    assert len({o.name.split("_")[1] for o in room.named_objects}) == 1
+    assert room.collides(CarState(2.0, 1.75, 0.0), car)  # driving into the table
+    assert not room.collides(CarState(1.0, 1.0, 0.0), car)
+    assert room.collides(CarState(0.3, 1.5, np.pi), car)  # backed into the west wall
+
+
+def test_start_goal_sampling_and_free_space_work_unchanged():
+    res = 0.05
+    room = room_from_grid(synthetic(res), res)
+    free, xs, ys = free_space_grid(room, 0.2)
+    assert free.any() and not free[int(2.25 / 0.05), int(1.75 / 0.05)]
+    ss = sample_start_goal(room, np.random.default_rng(0), CarParams())
+    assert ss is not None
+    (sx, sy, _), (gx, gy) = ss
+    assert room.sdf(np.array([sx, sy])) > 0.1 and room.sdf(np.array([gx, gy])) > 0.1
+
+
+def test_to_world_adds_the_offset():
+    room = room_from_grid(synthetic(), 0.05, world_offset=(-1.5, 2.0), floor_z=0.3)
+    w = room.to_world(np.array([[1.0, 1.0, 0.5, 0.2, 0.0]]))
+    assert w[0] == pytest.approx([-0.5, 3.0, 0.5])
+
+
+@pytest.mark.parametrize("n,chunks", [(10, 3), (7, 7), (100, 8), (5, 8)])
+def test_chunks_cover_every_pose_once(n, chunks):
+    seen = []
+    for k in range(chunks):
+        lo, hi = chunk_bounds(n, chunks, k)
+        assert 0 <= lo <= hi <= n
+        seen += list(range(lo, hi))
+    assert seen == list(range(n))
+    sizes = [np.subtract(*chunk_bounds(n, chunks, k)[::-1]) for k in range(chunks)]
+    assert max(sizes) - min(sizes) <= 1
+    with pytest.raises(ValueError):
+        chunk_bounds(n, chunks, chunks)
+
+
+def test_pose_grid_and_nearest_pose():
+    room = room_from_grid(synthetic(), 0.05)
+    xs, ys, hs, ok = pose_grid(room, 0.10, 15.0)
+    assert ok.shape == (len(xs), len(ys), 24) and 0 < ok.mean() < 1
+    i, j = int(2.25 / 0.10), int(1.75 / 0.10)
+    assert not ok[i, j].any()  # every heading at the table's center collides
+    assert ok[int(1.0 / 0.1), int(1.0 / 0.1)].all()  # open floor: every heading free
+    assert nearest_pose(xs, ys, hs, (1.02, 0.98, np.radians(355))) == (10, 9, 0)  # 355 deg wraps to the 0 deg bin
+    assert nearest_pose(xs, ys, hs, (-5.0, 99.0, np.radians(-90))) == (0, len(ys) - 1, 18)  # clamped; -90 = 270 deg

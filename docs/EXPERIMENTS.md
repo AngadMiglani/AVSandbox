@@ -6,7 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
-| 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | step 1 done: Infinigen room + car camera + referee floor plan; rendering 28 s/frame (too slow yet) |
+| 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | step 2 done: batch prerender 0.87 s/frame (A5000), v3 pilot 100 clips in ft_data format (41 MB/clip) |
 | 12 | 2026-12-05 | Dataset v2: Cosmos fine-tuning clips with crashes, near-misses, recovery, looking around (not expert-only) | `make_clips.py --v2 [--mix ...]` | built, not yet trained |
 | 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` | v1 (sim, no imagination, color detector): 3/6, 0 crashes |
 | 6 | 2026-12-01 | Collisions from a camera-frame probe instead of the map (video MPC) | `run_cosmos_mpc.py --collision probe` | measured (sim stand-in): 2/3 rooms, doorway stuck; 0 crashes |
@@ -48,10 +48,20 @@ recorded path and with no indoor rooms.
 - Car camera renders at 4 collision-free poses look like a real room from 12 cm up (Cycles); Eevee is flatter.
 - Speed: Cycles 27.7 s/frame, Eevee 61-84 s/frame on an A5000. Too slow to drive in yet.
 
-**Step 2 (next):** make frames cheap (Cycles persistent data, low samples + denoise, render at 10 Hz only), then a
-`BlenderRoomCamera` backend for `RCCarEnv` (same `render(state) -> image` interface as the raycaster camera, served
-by a long-running Blender process) plus a `Room`-like referee built from `floorplan.npz`, so `scripts/camera_only.py`
-runs unchanged in realistic rooms.
+**Step 2 (2026-12-05): prerender everything (the user's call: no live Blender while driving). Done.** Details,
+commands and tables in `docs/RENDER.md` (step 2).
+- 2a batch renderer: Cycles persistent data + 16 samples + OptiX denoiser = **0.87 s/frame** steady on an A5000
+  (step 1: 27.7 s); 16 vs 64 samples 38-40 dB PSNR, visually identical; CPU nodes 18.7 s/frame (not worth it).
+- 2b dataset v3 pilot: `FloorplanRoom` adapter (floor plan -> `Room`) runs the v2 sources unchanged; 100 clips (v2
+  mix) in the living room, 1.45 A5000-hours, packed and prepped into the exact `ft_data` format; **41 MB per clip**
+  (realistic textures). Contact sheets: crash / near-miss / recovery frames match the poses.
+- 2c driving-test grid (estimate): 10 cm x 15 deg = 24.5k frames = 5.9 A5000-hours per room; nearest-pose lookup as
+  a `PrerenderedCamera` for `RCCarEnv`.
+
+**Recommendation for the full v3:** 4,000 clips (v2's size) over 40 Infinigen rooms (living, bed, dining, kitchen,
+bath x 8 seeds, 100 clips each): 244k frames = **~59 A5000-hours** (~15 h on 4 A5000s), ~164 GB of `ft_data` (keep
+it, delete `frames/` and `clips/` after prep). Start with 10 rooms x 100 clips (~15 A5000-hours) and fine-tune on it
+next to v2 before scaling; hold out 2-3 rooms for driving tests (10 cm x 15 deg grid, ~6 A5000-hours each).
 
 ---
 
