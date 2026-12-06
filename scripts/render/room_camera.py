@@ -88,6 +88,8 @@ def main():
     ap.add_argument("--eevee-samples", type=int, default=16)
     ap.add_argument("--cycles-samples", type=int, default=64)
     ap.add_argument("--clearance", type=float, default=0.3)
+    ap.add_argument("--floorplan-only", action="store_true",
+                    help="slice the floor plan and pick poses, render nothing (CPU nodes; dataset v3 room setup)")
     a = script_args(ap)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -115,6 +117,11 @@ def main():
                         grid=np.array([g.x0, g.y0, g.nx, g.ny, g.res]), floor_z=floor_z, slab=np.array(CAR_SLAB))
     print(f"ROOM: {len(tris)} triangles, {len(names)} objects, floor z {floor_z:.3f}, inside "
           f"{info['inside_m2']:.1f} m2, free {info['free_m2']:.1f} m2, {len(poses)} poses", flush=True)
+
+    if a.floorplan_only:
+        (out / "timings.json").write_text(json.dumps(info, indent=1))
+        print(f"FLOORPLAN OK: {out}", flush=True)
+        return
 
     # the car's camera
     cam = bpy.data.objects.new("rc_car_camera", bpy.data.cameras.new("rc_car_camera"))
