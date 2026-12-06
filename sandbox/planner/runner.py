@@ -63,7 +63,10 @@ class Agent:
         self._queue, self._k = None, 0
 
     def act(self, env: RCCarEnv, goal: Goal):
-        obs = env.observation()
+        return self.act_obs(env.observation(), goal)
+
+    def act_obs(self, obs, goal: Goal):
+        """Plan (or follow the current plan) from an observation the caller built (e.g. with an estimated state)."""
         plan = None
         if self._queue is None or self._k >= min(self.replan_every, len(self._queue)):
             plan = self.planner.plan(obs, goal)

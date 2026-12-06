@@ -6,7 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
-| 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` (planned) | planned |
+| 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` | v1 (sim, no imagination, color detector): 3/6, 0 crashes |
 | 6 | 2026-12-01 | Collisions from a camera-frame probe instead of the map (video MPC) | `run_cosmos_mpc.py --collision probe` | measured (sim stand-in): 2/3 rooms, doorway stuck; 0 crashes |
 | 5 | 2026-12-01 | Cosmos AV actions: scale translations x10 (1/10-scale car looks like a full-size car) | `cosmos_zero_shot.py --world-scale` | pending (cluster zero-shot) |
 | 4 | 2026-11-30 | PPO gets the map's which-way hint (geodesic gradient) | `train_ppo.py --nav-hint` | measured: 82% (best PPO) |
@@ -26,17 +26,61 @@ map, and go towards that."
 (straight-line goal cost) and its own true position from the sim. A real car told "go to the red backpack" has
 neither.
 
-**Change (planned, as options; #9's coordinate goal stays the baseline):**
-- Goal = an object name. A detector on the camera (and on Cosmos's imagined frames) says where the object is in the
-  image; plans are scored on whether the object gets closer / bigger / centered in the imagined future.
-- Own position from the car's own sensors only (wheel speed + steering dead reckoning, with noise), not the sim.
-- A map the car builds itself: free / occupied / unknown cells from what the camera has seen (probe rays or a depth
-  model), placed with the dead-reckoned pose.
-- When the object is not in view: drive toward the nearest frontier (edge between known-free and unknown space).
-- Then the same in NuRec real scenes, where a detector trained on real images makes sense.
+**User decisions (2026-12-05):** position is *calculated* from the car's own sensors, never handed over; once the
+object is found, go to it and ignore everything else, otherwise explore (including into broken NuRec views later);
+the user suggested YOLO.
 
-**Run:** TBD.
-**Result:** TBD.
+**Detector and licenses (checked 2026-12-05 on the Hugging Face model cards / GitHub LICENSE files):**
+Ultralytics YOLOv8 / YOLO11 are AGPL-3.0, which this public MIT repo can't take as a dependency. Permissive options:
+OWLv2, OWL-ViT, Grounding DINO, OmDet-Turbo (open vocabulary, Apache-2.0); RT-DETRv2, D-FINE (fast, YOLO-like, 80 COCO
+classes, Apache-2.0); YOLOX (Apache-2.0). Chosen: **OWLv2** (`google/owlv2-base-patch16-ensemble`) via transformers
+(Apache-2.0), because any text query works ("red backpack", "stop sign").
+Zero-shot on sim frames (832x480, `outputs/detector_test/`): OWLv2 finds the sim "backpack" only as **"red object"**
+(0.87 near, 0.70 at 2.8 m, 0.50 half out of view, nothing when out of view; "backpack" never fires: it's a red
+cylinder). Grounding DINO tiny scores ~0.2 on everything, including empty views: unusable. ~7 s per frame on a
+laptop CPU. So in the sim a fast `ColorDetector` (largest red blob) stands in during development; it is *not*
+object understanding, and real objects come with NuRec / Blender scenes.
+
+**Change (as options; `--goal coords` = #9 stays the default):** `scripts/camera_only.py --goal object
+[--detector color|owl] [--query "red object"]` wraps the camera-only agent in
+`sandbox/planner/explore.py: ObjectSeekingAgent`:
+- `sandbox/perception/odometry.py`: simulated wheel encoder (3% scale error, noise) + gyro (bias, noise) ->
+  dead reckoning from (0, 0, 0) = wherever the car started. The planner's observation state is replaced by this
+  estimate, so paths, obstacle points and goals all live in the car's own start frame.
+- `sandbox/perception/occupancy.py`: the car's own map (log-odds grid, 0.1 m) from the probe's 9 rays, with the wedge
+  between rays filled conservatively; hits trusted only within 2.2 m (the probe reports spurious hits near its 3 m
+  range); frontiers = free cells next to unknown; shortest paths by Dijkstra with unknown cells passable (x1.5 cost)
+  and extra cost near known obstacles (through the middle of a gap).
+- `sandbox/perception/detector.py`: the detector, and `locate()`: the box's bottom edge is where the object meets the
+  floor, so ground-plane geometry gives its position (depth = f x camera height / pixels below the horizon).
+- Behavior: found -> path to a stop point 0.15 m + half a car short of the object; not found -> path to the nearest
+  frontier (distance + turning), dropping it after 6 s without progress or 3 s without moving. The planner gets a
+  waypoint 0.8 m along the path. Safety brake (probe) on throughout.
+- Tasks: the goal is always `red_backpack`; corridor and dead_end get one placed at their old goal point.
+- Tests: `tests/test_explore.py` (odometry vs. the true path, ground-plane locate, own map / frontiers / paths
+  around walls, the agent never touches the floor plan or the object's true position).
+
+**Run (v1, sim, no imagination, color detector, 120 s):**
+`python scripts/camera_only.py --conditions camera_reactive --goal object --rooms <room> --seconds 120`
+
+**Result v1 (2026-12-05): 3/6, 0 collisions.**
+
+| room | outcome | sim time | safety stops | notes |
+|---|---|---|---|---|
+| corner | reached | 12.4 s | 2 | |
+| living_room | reached | 19.3 s | 0 | seen at ~10 s; estimate of the backpack within ~2 cm (in the start frame) |
+| corridor | reached | 71.2 s | 0 | found by exploring |
+| doorway | timeout | 120 s | 2123 | saw the backpack *through the door* at t = 1 s (estimate within ~10 cm), then pinned at the door jamb |
+| hallway_rooms | timeout | 120 s | 146 | explored the first room in loops; never reached the second |
+| dead_end | timeout | 120 s | 38 | |
+
+Doorway root cause: false emergency stops. At the stuck pose (3.70, 2.29, +0.50) the probe's front clearance reads
+-0.05 m while the truth is +0.16 m; near the jamb the probe is off by up to 0.2 m. The exploration logic is right;
+the camera collision sense isn't accurate enough at door edges (dataset v2 / a depth model).
+Odometry drift in these runs: ~0.05 rad heading over 60 s.
+
+**Next:** better frontier choice (fewer loops), recovery when pinned, the probe at door edges, then the same with
+imagination (`camera_imagine_sim`, then Cosmos) and OWLv2 on the cluster GPU.
 
 ---
 

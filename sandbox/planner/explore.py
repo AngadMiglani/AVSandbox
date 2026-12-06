@@ -1,0 +1,177 @@
+"""Find a named object with only the camera and the car's own sensors (EXPERIMENTS #11).
+
+No floor plan, no goal coordinates, no true position:
+  - where am I:        dead reckoning from the wheel encoder + gyro (sandbox/perception/odometry.py), start frame
+  - what have I seen:  the car's own occupancy map, built from the clearance probe's rays at that estimated pose
+  - where's the goal:  a detector on the camera; the box's floor contact gives the object's position
+
+Behavior (the user's rule): if the object has been found, go to it and ignore everything else; otherwise drive toward
+the nearest frontier (the edge of what the map knows). Either way the target is reached along a shortest path on the
+car's own map, handed to the unchanged planner as a nearby waypoint. The safety brake stays on throughout.
+
+Model-agnostic: the dynamics model (bicycle, reactive probe, Cosmos) only ever sees an observation whose state is the
+estimate, so its paths, its clearance points and the goal are all in the same odometry frame.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from sandbox.env.camera import CameraParams
+from sandbox.env.car import CarParams
+from sandbox.goals.schema import Goal
+from sandbox.perception.detector import locate
+from sandbox.perception.occupancy import OccupancyGrid
+from sandbox.perception.odometry import DeadReckoning, WheelGyroSensors
+
+
+@dataclass
+class ExploreConfig:
+    detect_every: int = 10  # steps between detector calls (the detector is the slow part)
+    min_score: float = 0.3
+    lookahead_m: float = 0.8  # waypoint distance along the path on the car's own map
+    frontier_reached_m: float = 0.4
+    frontier_timeout_s: float = 6.0  # give up on a frontier target that isn't getting closer
+    standoff_m: float = 0.15  # stop with the body center this far + half a car short of the object's floor point
+    min_frontier_dist_m: float = 0.5
+    trust_m: float = 2.2  # probe readings trusted up to here (spurious hits near its 3 m max range)
+    stuck_s: float = 3.0  # moved less than stuck_m in this long: drop the current frontier, pick another
+    stuck_m: float = 0.15
+
+
+class ObjectSeekingAgent:
+    def __init__(self, inner, probe, detector, query: str, car: CarParams, cam: CameraParams,
+                 sensors: WheelGyroSensors | None = None, config: ExploreConfig | None = None, grid_size_m=24.0):
+        self.inner, self.probe, self.detector, self.query = inner, probe, detector, query
+        self.car, self.cam = car, cam
+        self.sensors = sensors or WheelGyroSensors(car)
+        self.cfg = config or ExploreConfig()
+        self.grid_size_m = grid_size_m
+        self.reset()
+
+    # ------------------------------------------------------------------ lifecycle
+    def set_room(self, room):
+        self.inner.set_room(room)  # the scorer only uses the room for map-based options, which are off here
+        self.reset()
+
+    def reset(self):
+        self.inner.reset()
+        self.odom = DeadReckoning(self.car)
+        self.grid = OccupancyGrid(self.grid_size_m)
+        self.sensors._prev_heading = None
+        self.mode, self.object_xy, self.n_seen = "explore", None, 0
+        self.frontier, self.frontier_t0, self.frontier_best = None, 0.0, np.inf
+        self.blacklist: list[np.ndarray] = []
+        self.k, self.t = 0, 0.0
+        self.track: list[np.ndarray] = []
+        self.last_detection = None
+        self._last_goal = None
+
+    # ------------------------------------------------------------------ one step
+    def act(self, env, goal_ignored: Goal = None):
+        """goal_ignored: the env's goal is never read (it holds the true coordinates). The query names the object."""
+        from sandbox.dynamics.reactive import HIT_FRACTION
+        from sandbox.probe import N_RAYS, RAY_RANGE
+
+        obs = env.observation()
+        applied = obs.action_history[-1, 0] if obs.action_history is not None and len(obs.action_history) else 0.0
+        if self.k > 0:
+            self.odom.update(*self.sensors.read(env.car.state), applied_steer_cmd=applied)  # hardware sim -> estimate
+        else:
+            self.sensors.reset(env.car.state)
+        est = self.odom.state()
+        obs = replace(obs, state=est)
+        s = est.to_array()
+
+        rays = self.probe.outputs(np.asarray(obs.image)[None, None])[0, 0, :N_RAYS]
+        origin = s[:2] + self.cam.mount_forward * np.array([np.cos(s[2]), np.sin(s[2])])
+        self.grid.integrate_wedge(origin, s[2], np.radians(self.cam.hfov_deg), rays, RAY_RANGE, HIT_FRACTION,
+                                  trust_m=self.cfg.trust_m)
+        self.track.append(s[:2].copy())
+
+        replan = False
+        if self.k % self.cfg.detect_every == 0:
+            replan |= self._detect(obs.image, est)
+        replan |= self._update_target(s)
+        if replan:
+            self.inner._queue = None  # a new target: plan now instead of finishing the old plan
+        q, kk = self.inner._queue, self.inner._k
+        if replan or q is None or kk >= min(self.inner.replan_every, len(q)) or self._last_goal is None:
+            self._last_goal = self._goal(s)  # only needed when the planner is about to plan
+        goal = self._last_goal
+        self.k += 1
+        self.t += self.car.dt
+        return self.inner.act_obs(obs, goal)
+
+    # ------------------------------------------------------------------ pieces
+    def _detect(self, image, est) -> bool:
+        dets = [d for d in self.detector(image, self.query) if d.score >= self.cfg.min_score]
+        self.last_detection = dets[0] if dets else None
+        if not dets:
+            return False
+        p = locate(dets[0], est, self.cam)
+        if p is None:
+            return False
+        first = self.object_xy is None
+        self.n_seen += 1
+        w = 1.0 / min(self.n_seen, 5)  # running mean of the last few sightings (closer views are better)
+        self.object_xy = p if first else (1 - w) * self.object_xy + w * p
+        self.mode = "object"
+        return first
+
+    def _update_target(self, s) -> bool:
+        if self.mode == "object":
+            return False
+        car_xy = s[:2]
+        if self.frontier is not None:
+            d = np.linalg.norm(self.frontier - car_xy)
+            if d < self.frontier_best - 0.1:
+                self.frontier_best, self.frontier_t0 = d, self.t
+            stale = self.t - self.frontier_t0 > self.cfg.frontier_timeout_s
+            n = int(self.cfg.stuck_s / self.car.dt)
+            if len(self.track) > n and self.t - self.frontier_t0 > self.cfg.stuck_s:
+                stale |= np.linalg.norm(self.track[-1] - self.track[-n]) < self.cfg.stuck_m
+            if stale:
+                self.blacklist.append(self.frontier)
+            known = self.grid.seen[tuple(self.grid.cell(self.frontier))] and not self._is_frontier(self.frontier)
+            if d > self.cfg.frontier_reached_m and not stale and not known:
+                return False
+        self.frontier = self._pick_frontier(s)
+        self.frontier_t0, self.frontier_best = self.t, np.inf
+        return True
+
+    def _is_frontier(self, p) -> bool:
+        i, j = self.grid.cell(p)
+        win = self.grid.unknown[max(i - 1, 0): i + 2, max(j - 1, 0): j + 2]
+        return bool(win.any())
+
+    def _pick_frontier(self, s):
+        car_xy, h = s[:2], s[2]
+        best, best_cost = None, np.inf
+        for p, size in self.grid.frontiers():
+            v = p - car_xy
+            d = np.linalg.norm(v)
+            if d < self.cfg.min_frontier_dist_m or any(np.linalg.norm(p - b) < 0.8 for b in self.blacklist):
+                continue
+            turn = abs((np.arctan2(v[1], v[0]) - h + np.pi) % (2 * np.pi) - np.pi)
+            cost = d + 0.6 * turn - 0.02 * min(size, 30)
+            if cost < best_cost:
+                best, best_cost = p, cost
+        if best is None:  # nothing known yet (or all blacklisted): look around by heading off to one side
+            best = car_xy + 1.0 * np.array([np.cos(h + 0.8), np.sin(h + 0.8)])
+        return best
+
+    def _goal(self, s) -> Goal:
+        car_xy = s[:2]
+        if self.mode == "object":
+            v = self.object_xy - car_xy
+            dist = np.linalg.norm(v)
+            back = self.car.length / 2 + self.cfg.standoff_m
+            stop = self.object_xy - v / max(dist, 1e-6) * min(back, dist)
+            wp = self.grid.waypoint(car_xy, stop, self.cfg.lookahead_m)
+            final = np.linalg.norm(stop - car_xy) <= self.cfg.lookahead_m + 0.05
+            return Goal(tuple(stop if final else wp), stop_at_goal=bool(final))
+        wp = self.grid.waypoint(car_xy, self.frontier, self.cfg.lookahead_m)
+        return Goal(tuple(wp), stop_at_goal=False)

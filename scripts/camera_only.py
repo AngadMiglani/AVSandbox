@@ -30,7 +30,8 @@ from sandbox.dynamics.cosmos import COSMOS_CAMERA, CosmosDynamics, DiffusersBack
 from sandbox.dynamics.reactive import ReactiveProbeDynamics
 from sandbox.env.car import CarParams
 from sandbox.env.rc_env import RCCarEnv
-from sandbox.env.room import list_rooms
+from sandbox.env.room import Circle, Room, list_rooms, load_room
+from sandbox.goals.schema import Goal
 from sandbox.planner.mpc import MPCConfig
 from sandbox.planner.runner import Agent, run_episode
 from sandbox.planner.safety import SafetyConfig
@@ -94,7 +95,39 @@ class DriveRecorder:
         return path
 
 
-def build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng):
+TARGET = "red_backpack"
+
+
+def object_goal_room(name: str) -> Room:
+    """EXPERIMENTS #11 tasks: the goal is the red backpack, never coordinates. Rooms without one get it placed at their
+    old goal point (corridor, dead_end), so the task layouts stay comparable with #9."""
+    room = load_room(name)
+    if not any(o.name == TARGET for o in room.objects):
+        room = Room(room.name, room.size, room.walls,
+                    room.objects + [Circle(TARGET, tuple(room.goal_point()), 0.16, "red", 0.35)],
+                    room.start, room.goal, room.wall_height)
+    room.goal = Goal(TARGET, relation="near", tolerance_m=0.3)
+    return room
+
+
+def make_detector(kind: str):
+    from sandbox.perception.detector import ColorDetector, OwlDetector
+
+    return ColorDetector("red") if kind == "color" else OwlDetector()
+
+
+def build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng, detector=None):
+    agent = _build_agent(cond, env, car, probe, args, rng)
+    if args.goal == "object" and cond.startswith("camera"):
+        from sandbox.perception.odometry import WheelGyroSensors
+        from sandbox.planner.explore import ObjectSeekingAgent
+
+        return ObjectSeekingAgent(agent, probe, detector, args.query, car, COSMOS_CAMERA,
+                                  sensors=WheelGyroSensors(car, seed=args.seed))
+    return agent
+
+
+def _build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng):
     mpc = MPCConfig(method="random", delay_steps=car.delay_steps,
                     sampler=SamplerConfig(n_candidates=args.candidates, horizon=args.horizon))
     common = dict(rng=rng, replan_every=args.replan_every, safety_model=BicycleDynamics(car))
@@ -129,6 +162,12 @@ def main():
     ap.add_argument("--cosmos-model", default="nvidia/Cosmos3-Edge")
     ap.add_argument("--clearance", choices=["rays", "probe"], default="rays",
                     help="imagined frames -> clearance: same ray checker as camera_reactive (rays) or front probe")
+    ap.add_argument("--goal", choices=["coords", "object"], default="coords",
+                    help="coords: the destination's (x, y) and the true position are given (#9). object: find the red "
+                         "backpack with a detector, own odometry + own map, explore when it's not in view (#11)")
+    ap.add_argument("--detector", choices=["color", "owl"], default="color",
+                    help="object goal: color = sim-only red-blob stand-in (fast); owl = OWLv2 open-vocabulary")
+    ap.add_argument("--query", default="red object", help="detector text query (OWLv2)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--rerun", action="store_true", help="watch each run live in Rerun (map, plans, dream view)")
     ap.add_argument("--video", action="store_true",
@@ -144,12 +183,13 @@ def main():
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     car = CarParams()
+    detector = make_detector(args.detector) if args.goal == "object" else None
     rows = []
     for cond in args.conditions:
         for room in args.rooms:
-            env = RCCarEnv(room, car_params=car, camera_params=COSMOS_CAMERA, max_steps=int(args.seconds / car.dt))
+            env = RCCarEnv(object_goal_room(room) if args.goal == "object" else room, car_params=car, camera_params=COSMOS_CAMERA, max_steps=int(args.seconds / car.dt))
             env.reset(seed=args.seed)
-            agent = build_agent(cond, env, car, probe, args, np.random.default_rng(args.seed))
+            agent = build_agent(cond, env, car, probe, args, np.random.default_rng(args.seed), detector)
             viz, on_step, recorder = None, None, None
             if args.video:
                 recorder = DriveRecorder(env, car, f"{cond} in {room}: the car sees only the camera "
@@ -171,7 +211,7 @@ def main():
                 outcome = "reached the goal" if r.success else "COLLIDED" if r.collided else "did not reach the goal"
                 path = recorder.save(out / f"{cond}_{room}.mp4", f"{outcome} in {r.time_s:.1f} s")
                 print(f"  video: {path}", flush=True)
-            row = dict(condition=cond, room=room, success=r.success, collided=r.collided,
+            row = dict(condition=cond, room=room, goal=args.goal, success=r.success, collided=r.collided,
                        timeout=not (r.reached or r.collided), sim_seconds=r.time_s, final_goal_dist=r.final_goal_dist,
                        emergency_stops=r.n_emergency_stops, wall_seconds=time.perf_counter() - t0)
             rows.append(row)
