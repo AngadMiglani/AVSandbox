@@ -5,7 +5,7 @@ import pytest
 
 from sandbox.env.car import CarParams, CarState
 from sandbox.env.room import free_space_grid, sample_start_goal
-from sandbox.render.batch import chunk_bounds
+from sandbox.render.batch import chunk_bounds, nearest_pose, pose_grid
 from sandbox.render.floorplan_room import merge_rectangles, room_from_grid
 
 
@@ -87,3 +87,14 @@ def test_chunks_cover_every_pose_once(n, chunks):
     assert max(sizes) - min(sizes) <= 1
     with pytest.raises(ValueError):
         chunk_bounds(n, chunks, chunks)
+
+
+def test_pose_grid_and_nearest_pose():
+    room = room_from_grid(synthetic(), 0.05)
+    xs, ys, hs, ok = pose_grid(room, 0.10, 15.0)
+    assert ok.shape == (len(xs), len(ys), 24) and 0 < ok.mean() < 1
+    i, j = int(2.25 / 0.10), int(1.75 / 0.10)
+    assert not ok[i, j].any()  # every heading at the table's center collides
+    assert ok[int(1.0 / 0.1), int(1.0 / 0.1)].all()  # open floor: every heading free
+    assert nearest_pose(xs, ys, hs, (1.02, 0.98, np.radians(355))) == (10, 9, 0)  # 355 deg wraps to the 0 deg bin
+    assert nearest_pose(xs, ys, hs, (-5.0, 99.0, np.radians(-90))) == (0, len(ys) - 1, 18)  # clamped; -90 = 270 deg
