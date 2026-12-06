@@ -6,7 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
-| 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md` (planned) | planned |
+| 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | step 1 done: Infinigen room + car camera + referee floor plan; rendering 28 s/frame (too slow yet) |
 | 12 | 2026-12-05 | Dataset v2: Cosmos fine-tuning clips with crashes, near-misses, recovery, looking around (not expert-only) | `make_clips.py --v2 [--mix ...]` | built, not yet trained |
 | 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` | v1 (sim, no imagination, color detector): 3/6, 0 crashes |
 | 6 | 2026-12-01 | Collisions from a camera-frame probe instead of the map (video MPC) | `run_cosmos_mpc.py --collision probe` | measured (sim stand-in): 2/3 rooms, doorway stuck; 0 crashes |
@@ -40,7 +40,18 @@ recorded path and with no indoor rooms.
 - Then: the #9/#11 comparison (no imagination / perfect imagination / Cosmos zero-shot / Cosmos fine-tuned) in these
   rooms, and fine-tuning clips rendered there (dataset v2 in realistic rooms).
 
-**Run / Result:** pending.
+**Step 1 (2026-12-05): feasibility + first room. Done.** Details and commands in `docs/RENDER.md`.
+- Licenses (`docs/DATASETS.md`): Infinigen BSD-3-Clause (used); HSSD CC BY-NC 4.0 behind a click-through (user must
+  accept on Hugging Face); 3D-FRONT by application (user must apply). Nothing gated was downloaded.
+- Infinigen 1.26.0 installed headless under `/usr/xtmp/asm159/infinigen`; one living room in 21 s (peak 3.2 GB).
+- Referee floor plan from the meshes (0.02-0.15 m slab, 5 cm cells): matches the top-down render by eye.
+- Car camera renders at 4 collision-free poses look like a real room from 12 cm up (Cycles); Eevee is flatter.
+- Speed: Cycles 27.7 s/frame, Eevee 61-84 s/frame on an A5000. Too slow to drive in yet.
+
+**Step 2 (next):** make frames cheap (Cycles persistent data, low samples + denoise, render at 10 Hz only), then a
+`BlenderRoomCamera` backend for `RCCarEnv` (same `render(state) -> image` interface as the raycaster camera, served
+by a long-running Blender process) plus a `Room`-like referee built from `floorplan.npz`, so `scripts/camera_only.py`
+runs unchanged in realistic rooms.
 
 ---
 
