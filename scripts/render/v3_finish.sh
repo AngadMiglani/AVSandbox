@@ -3,7 +3,9 @@
 # into one combined ft_data folder, verify it. Deleting frames/ and clips/ is a separate step (v3_cleanup below),
 # done only after the sheets have been looked at.
 #   bash scripts/render/v3_finish.sh outputs/blender_rooms/v3 /usr/xtmp/$USER/outputs_cosmos/ft_data_v3 [python]
-#   bash scripts/render/v3_finish.sh outputs/blender_rooms/v3 <ft_data> [python] cleanup     # then: delete frames/clips
+#   ... [python] room:<k>     only training room k (run rooms in parallel: a CPU array, then `verify`)
+#   ... [python] verify       combine the per-room reports, spot-check ft_data shapes
+#   ... [python] cleanup      delete frames/ and clips/ (only if ft_data holds 100 clips per training room)
 set -euo pipefail
 ROOT="$1"
 FT="$2"
@@ -28,7 +30,8 @@ if mode == "cleanup":
                 print("deleted", p)
     sys.exit(0)
 report = []
-for r in rooms:
+todo = rooms if mode == "finish" else [rooms[int(mode.split(":")[1])]] if mode.startswith("room:") else []
+for r in todo:
     d = Path(r["dir"]) / "v3"
     t0 = time.perf_counter()
     subprocess.run([sys.executable, "scripts/make_room_clips.py", "pack", "--out", str(d)], check=True,
@@ -52,7 +55,12 @@ for r in rooms:
                        contact_frac=summary["collision_frac"], mean_speed=summary["mean_speed"],
                        per_source={k: v["collision_frac"] for k, v in summary["per_source"].items()},
                        minutes=round((time.perf_counter() - t0) / 60, 1)))
+    (d / "report.json").write_text(json.dumps(report[-1]))
     print(json.dumps(report[-1]), flush=True)
+if mode.startswith("room:"):
+    sys.exit(0)
+report = [json.loads((Path(r["dir"]) / "v3" / "report.json").read_text()) for r in rooms
+          if (Path(r["dir"]) / "v3" / "report.json").exists()]
 files = sorted(ft.glob("clip_*.npz"))
 bad = []
 for f in files[:: max(len(files) // 50, 1)]:  # spot-check shapes on every ~50th file
