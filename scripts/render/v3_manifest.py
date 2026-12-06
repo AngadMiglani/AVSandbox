@@ -30,7 +30,7 @@ def room_info(d: Path) -> dict | None:
     tv = (d / "time_v.txt").read_text() if (d / "time_v.txt").exists() else ""
     wall = re.search(r"Elapsed \(wall clock\) time.*: (\S+)", tv)
     mem = re.search(r"Maximum resident set size \(kbytes\): (\d+)", tv)
-    return dict(id=d.name, type=m.group(1), seed=int(m.group(2)), room_m2=round(info["inside_m2"], 1),
+    return dict(id=d.name, type=m.group(1).removesuffix("_rand"), seed=int(m.group(2)), room_m2=round(info["inside_m2"], 1),
                 free_m2=round(info["free_m2"], 1), blocked_m2=round(info["occupied_in_slab_m2"], 1),
                 triangles=info["n_triangles"], objects=info["n_objects"], gen_wall=wall.group(1) if wall else None,
                 gen_peak_gb=round(int(mem.group(1)) / 2**20, 2) if mem else None, dir=str(d))
