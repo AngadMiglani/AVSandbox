@@ -37,6 +37,7 @@ tokenizers 0.23, httpx2/httpcore2 and truststore; swapping one package at a time
 **Fix:** `cosmos_ft/diffusers_overlay.py` links exactly those packages (with their dist-info) from the AVSandbox venv
 into `/usr/xtmp/$USER/diffusers_overlay`, which goes first on PYTHONPATH for the conversion step only. Neither venv is
 changed (training keeps its pinned versions). `cosmos_export.sbatch` builds the overlay and gains `CONVERT_ONLY=1`.
+**Then:** the converter stopped fetching the Wan2.2 VAE weights (`couldn't connect to 'https://huggingface.co'`, then a 404 on the `.bin` fallback); only the VAE's config was cached. Fix: cache the VAE and the pinned Cosmos3-Edge revision once from the login node (commands in `cosmos_export.sbatch`) and run the conversion with `HF_HUB_OFFLINE=1`.
 **Verification:** the converter's imports pass with the overlay (`IMPORT OK 0.44.0.dev0 2.5.0`); conversions of iter
 2500 / 5000 / 7500 (EXPERIMENTS #9).
 **Regression test:** `tests/test_slurm.py::test_conversion_uses_the_newer_diffusers_overlay`.

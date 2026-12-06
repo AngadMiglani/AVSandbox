@@ -34,7 +34,12 @@ fi
 # the framework's diffusers 0.39 can't build Cosmos3-Edge (BUGS #15): overlay the newer libraries for this step only
 OVERLAY="/usr/xtmp/$USER/diffusers_overlay"
 python3 "$REPO/cosmos_ft/diffusers_overlay.py" "$OVERLAY" | grep -q "IMPORT OK"
-time CUDA_VISIBLE_DEVICES= PYTHONPATH="$OVERLAY:." .venv/bin/python -m cosmos_framework.scripts.convert_model_to_diffusers \
+# The converter downloads the Wan2.2 VAE and a pinned Cosmos3-Edge revision; from compute nodes that failed ("couldn't
+# connect to huggingface.co"), so they are cached once from the login node and the conversion runs offline:
+#   HF_HOME=/usr/xtmp/$USER/hf .venv/bin/hf download Wan-AI/Wan2.2-TI2V-5B-Diffusers \
+#     --revision b8fff7315c768468a5333511427288870b2e9635 --include "vae/*"
+#   HF_HOME=/usr/xtmp/$USER/hf .venv/bin/hf download nvidia/Cosmos3-Edge --revision be935d6931e4e176d7353abad41ca529d7b33b12
+time HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES= PYTHONPATH="$OVERLAY:." .venv/bin/python -m cosmos_framework.scripts.convert_model_to_diffusers \
   --checkpoint-path "$OUT/model" -o "$OUT/diffusers"
 du -sh "$OUT"/*
 echo "EXPORT OK: $OUT/diffusers"
