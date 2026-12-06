@@ -3,8 +3,8 @@
     python scripts/render/v3_manifest.py --root outputs/blender_rooms/v3 --train 10 --heldout 2 [--min-free 3.0]
 
 Reads every <root>/<type>_<seed>/camera/timings.json (from room_camera.py --floorplan-only) and time_v.txt, drops
-rooms whose free floor (>= 0.3 m from anything in the car's height band) is under --min-free m2 or where no
-start/goal pair can be sampled, then picks the held-out rooms first (the largest living room and bedroom, so
+rooms whose free floor (>= 0.3 m from anything in the car's height band) is under --min-free m2 or where any v2
+source can't produce an episode (e.g. no near-miss line in a small bathroom), then picks the held-out rooms first (the largest living room and bedroom, so
 driving tests have space) and up to --train training rooms, mixing types round-robin (largest free area first).
 Writes <root>/manifest.json and prints a table. Clip seeds: training room k gets 80000 + 1000 k + (0..99).
 """
@@ -15,8 +15,6 @@ import argparse
 import json
 import re
 from pathlib import Path
-
-import numpy as np
 
 V3_BASE_SEED = 80000
 
@@ -36,12 +34,20 @@ def room_info(d: Path) -> dict | None:
                 gen_peak_gb=round(int(mem.group(1)) / 2**20, 2) if mem else None, dir=str(d))
 
 
-def can_sample(d: Path) -> bool:
-    from sandbox.env.room import sample_start_goal
+def missing_sources(d: Path) -> list[str]:
+    """The v2 sources that can't produce an episode in this room (e.g. no near-miss line in a small bathroom)."""
+    from sandbox.data.clips_room import room_episode
+    from sandbox.data.clips_v2 import SOURCES
     from sandbox.render.floorplan_room import load_floorplan_room
 
     room = load_floorplan_room(d / "camera" / "floorplan.npz")
-    return sample_start_goal(room, np.random.default_rng(0)) is not None
+    missing = []
+    for k, src in enumerate(SOURCES):
+        try:
+            room_episode(k, src, room, seconds=1.0, base_seed=99000)
+        except RuntimeError:
+            missing.append(src)
+    return missing
 
 
 def main():
@@ -53,7 +59,8 @@ def main():
     a = ap.parse_args()
     rooms = [r for r in (room_info(d) for d in sorted(Path(a.root).iterdir()) if d.is_dir()) if r]
     for r in rooms:
-        r["usable"] = r["free_m2"] >= a.min_free and can_sample(Path(r["dir"]))
+        r["missing_sources"] = missing_sources(Path(r["dir"])) if r["free_m2"] >= a.min_free else ["(too small)"]
+        r["usable"] = not r["missing_sources"]
     ok = sorted([r for r in rooms if r["usable"]], key=lambda r: -r["free_m2"])
     held = []
     for t in ("livingroom", "bedroom", "diningroom"):
@@ -79,7 +86,7 @@ def main():
     print(f"{'room':22s} {'split':8s} {'room m2':>7s} {'free m2':>7s} {'gen':>8s} {'peak GB':>7s}")
     for r in sorted(rooms, key=lambda r: (r["split"], r["id"])):
         print(f"{r['id']:22s} {r['split']:8s} {r['room_m2']:7.1f} {r['free_m2']:7.1f} {r['gen_wall'] or '':>8s} "
-              f"{r['gen_peak_gb'] or 0:7.2f}")
+              f"{r['gen_peak_gb'] or 0:7.2f}  {','.join(r['missing_sources'])}")
 
 
 if __name__ == "__main__":
