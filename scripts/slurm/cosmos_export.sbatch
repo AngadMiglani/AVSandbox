@@ -3,6 +3,7 @@
 # (NVIDIA's recipe: cosmos-framework .agents/skills/cookbooks/cosmos3/generator/action/finetune/README.md).
 #   RUN=outputs/cosmos/ft_runs/iters_7500_gpus_4 sbatch scripts/slurm/cosmos_export.sbatch          # latest checkpoint
 #   RUN=... ITER=iter_000005000 sbatch scripts/slurm/cosmos_export.sbatch                           # a specific one
+#   RUN=... ITER=... CONVERT_ONLY=1 sbatch ...       already exported: just the diffusers conversion
 # Writes $RUN/.../export_<iter>/{model,diffusers}; use the diffusers dir as camera_only.py --cosmos-model.
 #SBATCH --job-name=rc-cosmos-export
 #SBATCH --partition=compsci-gpu
@@ -26,9 +27,14 @@ echo "run $RUN_DIR  checkpoint $ITER  -> $OUT"
 mkdir -p "$OUT"
 cd "$FW"
 # config.yaml from SFT-TOML runs lacks the root _type the exporter needs (BUGS #14): load config.pkl instead
-time PYTHONPATH=. .venv/bin/python "$REPO/cosmos_ft/export_with_pkl.py" "$RUN_DIR/config.pkl" -- \
-  --checkpoint-path "$CK/$ITER" --config-file "$RUN_DIR/config.yaml" -o "$OUT/model"
-time CUDA_VISIBLE_DEVICES= PYTHONPATH=. .venv/bin/python -m cosmos_framework.scripts.convert_model_to_diffusers \
+if [ -z "${CONVERT_ONLY:-}" ]; then
+  time PYTHONPATH=. .venv/bin/python "$REPO/cosmos_ft/export_with_pkl.py" "$RUN_DIR/config.pkl" -- \
+    --checkpoint-path "$CK/$ITER" --config-file "$RUN_DIR/config.yaml" -o "$OUT/model"
+fi
+# the framework's diffusers 0.39 can't build Cosmos3-Edge (BUGS #15): overlay the newer libraries for this step only
+OVERLAY="/usr/xtmp/$USER/diffusers_overlay"
+python3 "$REPO/cosmos_ft/diffusers_overlay.py" "$OVERLAY" | grep -q "IMPORT OK"
+time CUDA_VISIBLE_DEVICES= PYTHONPATH="$OVERLAY:." .venv/bin/python -m cosmos_framework.scripts.convert_model_to_diffusers \
   --checkpoint-path "$OUT/model" -o "$OUT/diffusers"
 du -sh "$OUT"/*
 echo "EXPORT OK: $OUT/diffusers"

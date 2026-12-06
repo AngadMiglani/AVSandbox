@@ -38,3 +38,11 @@ def test_export_loads_the_pickled_training_config():
     s = (SLURM / "cosmos_export.sbatch").read_text()
     assert "export_with_pkl.py" in s and "config.pkl" in s
     assert "pickle.load" in (SLURM.parents[1] / "cosmos_ft/export_with_pkl.py").read_text()
+
+
+def test_conversion_uses_the_newer_diffusers_overlay():
+    # BUGS #15: the framework venv's diffusers 0.39 can't build Cosmos3-Edge; the conversion step overlays newer libs
+    s = (SLURM / "cosmos_export.sbatch").read_text()
+    conv = [line for line in s.splitlines() if "convert_model_to_diffusers" in line and "python" in line]
+    assert conv and all('PYTHONPATH="$OVERLAY:."' in line for line in conv)
+    assert "diffusers_overlay.py" in s

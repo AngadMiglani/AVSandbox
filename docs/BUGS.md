@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 15 | 2026-12-05 | cluster / Cosmos | Diffusers conversion refused the Edge checkpoint (old diffusers in the framework venv) | (this commit) |
 | 14 | 2026-12-05 | cluster / Cosmos | Exporting the fine-tuned checkpoint failed: `Missing key _type` | (this commit) |
 | 13 | 2026-12-01 | planner / camera-only | Straight-line goal drove the car into the goal object | `7a68f1d` |
 | 12 | 2026-12-01 | cluster / NuRec | Renderer container pull OOM-killed; uv builds fail on NFS home too | `6eff166` |
@@ -24,6 +25,21 @@ Add an entry for every fix. Template at the bottom.
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
 
 ---
+
+## 15. Diffusers conversion refused the Edge checkpoint (old diffusers in the framework venv)
+
+**Symptom:** after the export step worked (7.3 GB safetensors per checkpoint), `convert_model_to_diffusers` stopped
+with `RuntimeError: This Diffusers build cannot convert a Cosmos3 Edge checkpoint: its Cosmos3OmniTransformer does not
+accept ... ['hidden_act', 'qk_norm_for_text']` (jobs 14079826-8).
+**Cause:** the cosmos-framework venv pins `diffusers>=0.39.0` (installed 0.39.0), which predates Cosmos3-Edge support.
+The AVSandbox venv's diffusers from git (0.44.0.dev0) has it, but needs huggingface_hub 2.x, transformers 5.x,
+tokenizers 0.23, httpx2/httpcore2 and truststore; swapping one package at a time fails on the next import.
+**Fix:** `cosmos_ft/diffusers_overlay.py` links exactly those packages (with their dist-info) from the AVSandbox venv
+into `/usr/xtmp/$USER/diffusers_overlay`, which goes first on PYTHONPATH for the conversion step only. Neither venv is
+changed (training keeps its pinned versions). `cosmos_export.sbatch` builds the overlay and gains `CONVERT_ONLY=1`.
+**Verification:** the converter's imports pass with the overlay (`IMPORT OK 0.44.0.dev0 2.5.0`); conversions of iter
+2500 / 5000 / 7500 (EXPERIMENTS #9).
+**Regression test:** `tests/test_slurm.py::test_conversion_uses_the_newer_diffusers_overlay`.
 
 ## 14. Exporting the fine-tuned checkpoint failed: `Missing key _type`
 
