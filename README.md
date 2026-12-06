@@ -110,6 +110,27 @@ The dynamics models tried, all through the same interface:
 | learned MLP (`dynamics/learned_state.py`) | states; trained on 51 min of logged driving, using only inputs a real car has | 100%; open-loop error 1.4 / 2.9 / 6.4 cm at 0.5 / 1 / 2 s (true physics: 0.9 / 1.4 / 2.5 cm) |
 | Cosmos 3 (`dynamics/cosmos.py`) | camera video for each candidate; a small CNN probe reads obstacle distances from the imagined frames | zero-shot, camera only: 1/6 rooms (below no imagination, 2/6). With the floor plan it reached the corridor goal, but there the map made the decisions. Fine-tuning on sandbox clips: [COSMOS](docs/COSMOS.md) |
 
+### How the car sees obstacles: the probe
+
+Without a floor plan, the car's only obstacle sense is the **probe** (`sandbox/probe.py`, weights `models/probe.pt`):
+a small CNN (4 conv blocks) that turns **one camera frame** (shrunk to 160x96) into 10 numbers:
+
+- **9 distances**, one per direction across the camera's 90° view, left to right: how far until an obstacle
+  (up to 3 m; 3.0 = nothing in range),
+- **front clearance**: how close the nearest obstacle is to the front half of the car's outline.
+
+It is trained on 30,000 random sim frames, with the true distances computed from the room geometry as labels (the
+map is used only to make training labels; the car never sees it). Below: the camera frame (left) and the probe's 9
+readings drawn on the map for you (right; red dot = obstacle hit). Rays 1-4 on the table are within 1-5 cm of the
+truth; ray 5 looks past the table's corner (2.20 m predicted, 1.18 m true): edges and corners are where it slips.
+
+![probe: camera frame to 9 obstacle distances](media/probe_explained.png)
+
+The same probe reads both the real camera frame (every camera-only car) and the frames Cosmos *imagines* along each
+candidate plan, so with and without imagination differ only in whether the car gets to see predicted futures. Cosmos
+can only help as much as the probe can read its video, which is why realistic rooms need a probe trained on
+realistic frames ([EXPERIMENTS #13](docs/EXPERIMENTS.md)).
+
 **Watch it learn** (`docs/figures/data_scaling.png`): a fresh MLP trained on the first N logged episodes, then used by
 MPPI on the 50 tasks. Closed-loop success saturates by ~1 minute of driving.
 
@@ -128,8 +149,9 @@ decision. 6 rooms, 40 s limit:
 
 **Finding an object with no map, coordinates or GPS** ([EXPERIMENTS #11](docs/EXPERIMENTS.md)): the car tracks its
 own position from simulated wheel and gyro readings, builds its own map from the camera, explores the edge of what
-it has seen, and drives to the red backpack once a detector finds it (OWLv2, Apache-2.0). First version, no
-imagination: 3/6 rooms, 0 collisions.
+it has seen, and drives to the red backpack once a detector finds it (OWLv2, Apache-2.0). No imagination: 3/6 rooms,
+then **5/6 with 0 collisions** once plans are also checked against the car's own map
+([BUGS #17](docs/BUGS.md): it had backed into a table it couldn't see).
 
 ## Main bug fixes
 
