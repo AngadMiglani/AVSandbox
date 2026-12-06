@@ -35,6 +35,64 @@ right: Cosmos.
 
 Renders of the real NuRec street scenes are not included: NVIDIA's dataset license doesn't allow redistributing them.
 
+## How it works: the full stack
+
+The camera-only car, from sensors to motor commands. The loop runs at 20 Hz; with Cosmos the plan is recomputed
+every 0.5 s. No floor plan, goal coordinates or GPS reach the car.
+
+```mermaid
+flowchart LR
+    subgraph IN["Inputs: on-board sensors only"]
+        CAM["RGB camera<br/>832x480, 90° FOV, 12 cm high"]
+        ODO["wheel encoder + gyro"]
+        GOAL["goal as text<br/>'red backpack'"]
+    end
+    subgraph PER["Perception"]
+        DR["1 dead reckoning<br/>pose in its own start frame"]
+        PROBE["2 clearance probe (CNN)<br/>frame -> 9 ray distances + front clearance"]
+        DET["4 OWLv2 detector<br/>+ ground-plane back-projection"]
+    end
+    subgraph MAP["Memory"]
+        GRID["3 occupancy grid (log-odds)<br/>free / obstacle / unknown"]
+        TGT{"goal found?"}
+        FRONT["frontier exploration<br/>+ Dijkstra path"]
+    end
+    subgraph PLAN["Planning: sampling MPC"]
+        SAMP["5 sampler<br/>12 plans x 2 s"]
+        WM["6 world model<br/>bicycle poses + Cosmos3-Edge video<br/>(or its distilled student)"]
+        SCORE["7 cost function<br/>collisions: real + imagined frames + own map<br/>goal progress, smoothness, speed"]
+        SAFE["8 safety filter"]
+    end
+    OUT["steering, throttle"]
+
+    ODO --> DR
+    CAM --> PROBE --> GRID
+    DR --> GRID
+    CAM --> DET --> TGT
+    GOAL --> DET
+    GRID --> TGT
+    TGT -- "yes: go to it" --> SAMP
+    TGT -- "no: explore" --> FRONT --> SAMP
+    SAMP --> WM --> SCORE --> SAFE --> OUT
+    CAM --> WM
+    PROBE -. "reads imagined frames" .- WM
+    GRID --> SCORE
+```
+
+| step | what | model / method | code |
+|---|---|---|---|
+| 1 | where am I | dead reckoning: integrate encoder speed + gyro yaw rate (with scale error, bias, noise) | `perception/odometry.py` |
+| 2 | what's around me | **clearance probe**: small CNN regressor, trained on 30k sim frames (labels ray-cast from the room) | `probe.py` |
+| 3 | remember it | log-odds occupancy grid in the car's own frame | `perception/occupancy.py` |
+| 4 | where's the goal | **OWLv2** open-vocabulary detector (Apache-2.0); not found -> frontier exploration + Dijkstra | `perception/detector.py`, `planner/explore.py` |
+| 5 | options | random-shooting MPC (MPPI available): 12 sequences, primitives + noise + random; actuation-delay compensation | `planner/sampler.py`, `mpc.py` |
+| 6 | imagine each option | kinematic **bicycle model** (poses) + **Cosmos3-Edge** (4B action-conditioned video diffusion, fine-tuned on our clips; 4 denoising steps, top-6 candidates) or its **distilled student** (small CNN, ~4,000x faster) | `dynamics/` |
+| 7 | pick the best | cost function; collisions by disc cover vs obstacle points from the real frame, the imagined frames and the car's own map | `planner/scorer.py` |
+| 8 | stay safe | cut throttle if front clearance < 5 cm | `planner/safety.py` |
+
+**The experiment:** the identical stack with vs. without step 6's imagination, in rooms the models never saw:
+does imagining the future help when the car only sees part of the world?
+
 ## PPO vs. MPPI
 
 Both drive the same car on the same 50 seeded evaluation tasks (6 hand-made rooms plus random rooms, random start,
