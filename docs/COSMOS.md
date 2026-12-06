@@ -82,6 +82,11 @@ car's actual motion as AV actions, 60 predicted frames compared with the real on
   12.2 GiB, so Edge fits easily on the 48 GB and 96 GB cards.
 - **Quality:** coarse PSNR 17.3 / 14.4 / 13.5 dB at 1 / 3 / 6 s, vs 17.6 / 14.3 / 13.9 for repeating
   frame 0. Zero-shot is no better than standing still in pixel terms.
+- **Fine-tuned** (4 GPUs x 7,500 steps on 2,000 expert clips; `export_iter_*/planner`, BUGS #14-16), the same 8
+  clips, coarse PSNR at 1 / 3 / 6 s: 2,500 steps 21.2 / 16.8 / 16.5, 5,000 steps 22.4 / 17.0 / 16.6, **7,500 steps
+  24.5 / 18.5 / 17.0** (full res 22.9 / 18.0 / 16.7). Every checkpoint beats both zero-shot and the frozen frame, and
+  more training is better throughout: +7 dB over zero-shot at 1 s, +3.5 dB at 6 s. 25 s per 60-frame clip on an
+  A5000 (`outputs/cosmos/ft_eval/iter_*` on the cluster).
 - **What the GIFs show** (`outputs/cosmos/zero_shot/*.gif` on the cluster):
   - Motion direction is right. Turns move the scene the right way, so the action encoding works.
   - Appearance drifts once new parts of the room come into view: wrong colors and objects, a person,
