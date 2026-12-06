@@ -28,6 +28,10 @@ class MPCConfig:
     # Actuation delay compensation: commands already sent but not yet applied are prepended
     # to every candidate before imagining, so plans start from where the car will really be.
     delay_steps: int = 1
+    # Imagine only the k most promising candidates with the (slow) dynamics model: all candidates are first scored
+    # with a fast prefilter model (e.g. bicycle path + current-frame rays). 0 = off (every candidate is imagined).
+    # Model-agnostic; meant for video models (EXPERIMENTS #9: ~9 s per imagined Cosmos candidate on an A5000).
+    prefilter_k: int = 0
 
 
 @dataclass
@@ -55,8 +59,8 @@ class PlanResult:
 
 class MPCPlanner:
     def __init__(self, model: DynamicsModel, scorer: Scorer, config: MPCConfig | None = None,
-                 rng: np.random.Generator | None = None):
-        self.model, self.scorer = model, scorer
+                 rng: np.random.Generator | None = None, prefilter_model: DynamicsModel | None = None):
+        self.model, self.scorer, self.prefilter_model = model, scorer, prefilter_model
         self.cfg = config or MPCConfig()
         self.sampler = CandidateSampler(self.cfg.sampler, rng)
         self.nominal: np.ndarray | None = None
@@ -73,25 +77,34 @@ class MPCPlanner:
         if self.cfg.delay_steps:
             self.pending = np.concatenate([self.pending[1:], self.prev_action[None]])
 
-    def imagine(self, obs: Observation, cands: np.ndarray) -> Rollout:
+    def imagine(self, obs: Observation, cands: np.ndarray, model: DynamicsModel | None = None) -> Rollout:
         """Roll candidates through the model with in-flight commands prepended.
 
         The sequence actually applied is [pending (d steps), cands[:, :H-d]], so states[:, k] is the
         predicted state k+1 control steps from now, i.e. the true future the car will see.
         """
+        model = model or self.model
         d = self.cfg.delay_steps
         if d == 0:
-            return self.model.predict(obs, cands)
+            return model.predict(obs, cands)
         H = cands.shape[1]
         seq = np.concatenate([np.broadcast_to(self.pending, (len(cands), d, 2)), cands[:, : H - d]], axis=1)
-        return self.model.predict(obs, seq)
+        return model.predict(obs, seq)
 
     def plan(self, obs: Observation, goal: Goal) -> PlanResult:
         t0 = time.perf_counter()
         pending = self.pending.copy()
         cands, sources = self.sampler.sample(self.nominal)
-        roll = self.imagine(obs, cands)
         s0 = None if obs.state is None else obs.state.to_array()
+        k = self.cfg.prefilter_k
+        if k and self.prefilter_model is not None and k < len(cands):
+            pre = self.scorer.score(self.imagine(obs, cands, self.prefilter_model), cands, goal, self.prev_action, s0)
+            keep = np.argsort(pre.total)[:k]
+            if 0 not in keep:  # always imagine the warm-start nominal too, so a good plan isn't dropped between replans
+                keep[-1] = 0
+            keep = np.sort(keep)
+            cands, sources = cands[keep], sources[keep]
+        roll = self.imagine(obs, cands)
         sc = self.scorer.score(roll, cands, goal, self.prev_action, s0)
         best = int(np.argmin(sc.total))
         plan, chose = cands[best], "best_sample"

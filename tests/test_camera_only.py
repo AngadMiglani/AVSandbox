@@ -146,3 +146,27 @@ def test_imagination_with_rays_adds_what_the_imagined_views_see():
     assert np.all(now_only == CLEAR_MAX)  # the current frame shows nothing
     assert imagined.extras["clearance"].shape == (2, 20)
     assert imagined.extras["clearance"].min() < CLEAR_MAX  # the imagined frames do
+
+
+def test_imagine_top_k_sends_only_k_candidates_to_the_slow_model():
+    from sandbox.planner.mpc import MPCConfig, MPCPlanner
+    from sandbox.planner.sampler import SamplerConfig
+
+    class Counting(ReactiveProbeDynamics):
+        sizes = []
+
+        def predict(self, obs, actions):
+            self.sizes.append(len(actions))
+            return super().predict(obs, actions)
+
+    car = CarParams()
+    slow = Counting(FakeProbe(), car)
+    sc = Scorer(NoMapRoom([3.0, 0.0]), car, CAMERA_ONLY)
+    cfg = MPCConfig(method="random", sampler=SamplerConfig(n_candidates=12, horizon=20), prefilter_k=3)
+    plan = MPCPlanner(slow, sc, cfg, np.random.default_rng(0), prefilter_model=ReactiveProbeDynamics(FakeProbe(), car))
+    res = plan.plan(obs_at(), Goal([3.0, 0.0]))
+    assert slow.sizes == [3] and len(res.candidates) == 3 and 0 in res.sources  # the nominal is always kept
+    Counting.sizes = []
+    MPCPlanner(slow, sc, MPCConfig(method="random", sampler=SamplerConfig(n_candidates=12, horizon=20)),
+               np.random.default_rng(0)).plan(obs_at(), Goal([3.0, 0.0]))
+    assert slow.sizes == [12]  # default: every candidate is imagined

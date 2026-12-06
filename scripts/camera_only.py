@@ -128,7 +128,7 @@ def build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng, dete
 
 
 def _build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng):
-    mpc = MPCConfig(method="random", delay_steps=car.delay_steps,
+    mpc = MPCConfig(method="random", delay_steps=car.delay_steps, prefilter_k=args.imagine_top_k,
                     sampler=SamplerConfig(n_candidates=args.candidates, horizon=args.horizon))
     common = dict(rng=rng, replan_every=args.replan_every, safety_model=BicycleDynamics(car))
     if cond == "map_oracle":
@@ -147,7 +147,8 @@ def _build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng):
                                clearance_mode=args.clearance, car=car)
     else:
         raise ValueError(cond)
-    return Agent(env, model, mpc, **camera, **common)
+    prefilter = ReactiveProbeDynamics(probe, car) if args.imagine_top_k else None  # bicycle path + rays seen now
+    return Agent(env, model, mpc, **camera, **common, prefilter_model=prefilter)
 
 
 def main():
@@ -160,6 +161,8 @@ def main():
     ap.add_argument("--replan-every", type=int, default=10)
     ap.add_argument("--probe", default="models/probe.pt")
     ap.add_argument("--cosmos-model", default="nvidia/Cosmos3-Edge")
+    ap.add_argument("--imagine-top-k", type=int, default=0,
+                    help="imagine only the k best candidates (pre-ranked by the no-imagination model); 0 = all")
     ap.add_argument("--clearance", choices=["rays", "probe"], default="rays",
                     help="imagined frames -> clearance: same ray checker as camera_reactive (rays) or front probe")
     ap.add_argument("--goal", choices=["coords", "object"], default="coords",

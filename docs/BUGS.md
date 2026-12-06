@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 14 | 2026-12-05 | cluster / Cosmos | Exporting the fine-tuned checkpoint failed: `Missing key _type` | (this commit) |
 | 13 | 2026-12-01 | planner / camera-only | Straight-line goal drove the car into the goal object | `7a68f1d` |
 | 12 | 2026-12-01 | cluster / NuRec | Renderer container pull OOM-killed; uv builds fail on NFS home too | `6eff166` |
 | 11 | 2026-12-01 | cluster / fine-tuning | 10k-step fine-tune crashed at step 1000 (LR schedule ran out) | `0180cb7` |
@@ -23,6 +24,18 @@ Add an entry for every fix. Template at the bottom.
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
 
 ---
+
+## 14. Exporting the fine-tuned checkpoint failed: `Missing key _type`
+
+**Symptom:** `RUN=outputs/cosmos/ft_runs/iters_7500_gpus_4 sbatch scripts/slurm/cosmos_export.sbatch` (job 14079417)
+died after 41 s in `export_model` with `omegaconf.errors.ConfigKeyError: Missing key _type`, before loading weights.
+**Cause:** for Cosmos3-Edge action models the exporter loads the *full* training config (to write the action-policy
+metadata) via `structure_config()`, which needs a root `_type` key. The SFT-TOML training run's `config.yaml` has no
+`_type` (it's the inspection dump). The run's `config.pkl` is the same finalized config and loads as a `Config`.
+**Fix:** `cosmos_ft/export_with_pkl.py` runs NVIDIA's `export_model` unchanged, but redirects its full-config load
+to `config.pkl`; `cosmos_export.sbatch` uses it. The framework itself is untouched.
+**Verification:** export jobs for iter 2500 / 5000 / 7500 (see EXPERIMENTS #9).
+**Regression test:** `tests/test_slurm.py::test_export_loads_the_pickled_training_config`.
 
 ## 13. Straight-line goal drove the car into the goal object
 

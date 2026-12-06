@@ -38,14 +38,14 @@ class Agent:
     def __init__(self, env: RCCarEnv, model: DynamicsModel, mpc: MPCConfig | None = None,
                  weights: ScoreWeights | None = None, safety: SafetyConfig | None = None,
                  rng: np.random.Generator | None = None, replan_every: int = 1, safety_model=None,
-                 safety_probe=None):
+                 safety_probe=None, prefilter_model=None):
         """replan_every > 1: plan, then follow that plan for this many steps before planning again (for slow
         models like Cosmos: stop-and-think-and-go). safety_model: a fast model for the per-step safety
         check (defaults to `model`; for a video model pass the bicycle model)."""
         self.model = model
         self.scorer = Scorer(env.room, env.car_params, weights)
         mpc = mpc or MPCConfig(delay_steps=env.car_params.delay_steps)
-        self.planner = MPCPlanner(model, self.scorer, mpc, rng)
+        self.planner = MPCPlanner(model, self.scorer, mpc, rng, prefilter_model=prefilter_model)
         self.safety = SafetyFilter(env.room, env.car_params, safety_model or model, safety, probe=safety_probe)
         self.replan_every = int(replan_every)
         self._queue, self._k = None, 0

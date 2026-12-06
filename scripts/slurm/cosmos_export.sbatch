@@ -25,7 +25,8 @@ OUT="$RUN_DIR/export_$ITER"
 echo "run $RUN_DIR  checkpoint $ITER  -> $OUT"
 mkdir -p "$OUT"
 cd "$FW"
-time PYTHONPATH=. .venv/bin/python -m cosmos_framework.scripts.export_model \
+# config.yaml from SFT-TOML runs lacks the root _type the exporter needs (BUGS #14): load config.pkl instead
+time PYTHONPATH=. .venv/bin/python "$REPO/cosmos_ft/export_with_pkl.py" "$RUN_DIR/config.pkl" -- \
   --checkpoint-path "$CK/$ITER" --config-file "$RUN_DIR/config.yaml" -o "$OUT/model"
 time CUDA_VISIBLE_DEVICES= PYTHONPATH=. .venv/bin/python -m cosmos_framework.scripts.convert_model_to_diffusers \
   --checkpoint-path "$OUT/model" -o "$OUT/diffusers"

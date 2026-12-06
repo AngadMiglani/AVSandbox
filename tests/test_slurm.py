@@ -31,3 +31,10 @@ def test_apptainer_build_does_not_use_the_tmpfs_tmp():
     text = (SLURM / "nre_pull.sbatch").read_text()
     line = next(x for x in text.splitlines() if x.startswith("export APPTAINER_TMPDIR="))
     assert "/tmp" not in line.split("=", 1)[1].replace("-tmp", "")
+
+
+def test_export_loads_the_pickled_training_config():
+    # BUGS #14: SFT-TOML runs' config.yaml lacks the root _type the exporter needs; config.pkl has the full config
+    s = (SLURM / "cosmos_export.sbatch").read_text()
+    assert "export_with_pkl.py" in s and "config.pkl" in s
+    assert "pickle.load" in (SLURM.parents[1] / "cosmos_ft/export_with_pkl.py").read_text()
