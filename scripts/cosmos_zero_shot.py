@@ -66,7 +66,14 @@ def main():
     out = Path(args.out)
     t0 = time.perf_counter()
     clip_dir = Path(args.clip_dir or ("outputs/cosmos/clips_heldout" if args.held_out else "outputs/cosmos/clips"))
-    clips = load_or_make_clips(clip_dir, args.clips, seeds=held_out_random_seeds(args.clips) if args.held_out else None)
+    existing = sorted(clip_dir.glob("clip_*.npz")) if args.clip_dir else []
+    if existing:  # a prepared folder (e.g. realistic held-out rooms rendered in Blender): use its clips as they are
+        from sandbox.data.clips import Clip
+
+        clips = [Clip.load(f) for f in existing[: args.clips]]
+    else:
+        clips = load_or_make_clips(clip_dir, args.clips,
+                                   seeds=held_out_random_seeds(args.clips) if args.held_out else None)
     print(f"{len(clips)} clips ready in {time.perf_counter() - t0:.0f}s ({clips[0].frames.shape[1:3]} px)")
     backend = DiffusersBackend(args.model, steps=args.steps) if args.backend == "diffusers" else None
 
