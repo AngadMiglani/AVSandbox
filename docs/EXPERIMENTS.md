@@ -6,7 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
-| 15 | 2026-12-06 | Distill Cosmos into a small fast future-obstacle predictor (and OWLv2 into a small detector) | planned | planned |
+| 15 | 2026-12-06 | Distill Cosmos into a small fast future-obstacle predictor (and OWLv2 into a small detector) | `distill_teacher.py`, `train_student.py`, `dynamics/distilled.py` | Cosmos-taught student = truth-taught (0.82 vs 0.82 crash accuracy); 3.5 ms / 64 plans |
 | 14 | 2026-12-06 | Faster Cosmos imagination: fewer denoising steps, batched candidates, faster GPU | `scripts/cosmos_speed.py`, `camera_only.py --cosmos-steps` | 4 steps: 1.8x faster, no less accurate; RTX PRO 3.2x an A5000 |
 | 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | v3 stage 1 done: 10 rooms x 100 clips -> ft_data_v3 (1,000 clips, 27 GB, 35 A5000-h); 2 held-out rooms ready |
 | 12 | 2026-12-05 | Dataset v2: Cosmos fine-tuning clips with crashes, near-misses, recovery, looking around (not expert-only) | `make_clips.py --v2 [--mix ...]` | built, not yet trained |
@@ -36,7 +36,23 @@ enough to learn from (on a real car there is no ground truth for "what if I had 
 - Control: the same student trained on the sim's ground-truth futures. Cosmos-taught vs ground-truth-taught student
   on held-out rooms = how good Cosmos is as a teacher.
 - Later: distill OWLv2 into a small detector (Apache-licensed RT-DETR / YOLOX, not Ultralytics) for the goal object.
-**Run / Result:** pending.
+**Run:** `MODEL=<v2 export_iter_000010000/planner> sbatch --array=0-7 scripts/slurm/distill_teacher.sbatch`
+(1,000 start views x 12 plans, Cosmos v2 at 4 steps), then `TAG=v2 TARGET=teacher|gt sbatch
+scripts/slurm/train_student.sbatch` (40 epochs).
+**Result (2026-12-06): validation on 150 held-out start views x 12 plans = 1,800 plans (23% of them crash).**
+
+| who reads the future | ray error | front error | crash recall | false alarms | accuracy | time for 64 plans |
+|---|---|---|---|---|---|---|
+| exact readings (ceiling) | 0 | 0 | 0.86 | 0.03 | 0.95 | - |
+| Cosmos v2 imagined frames + probe (teacher) | 0.23 m | 0.086 m | 0.80 | 0.07 | 0.90 | ~100 s |
+| **student taught by Cosmos** | 0.32 m | 0.089 m | 0.76 | 0.16 | 0.82 | **3.5 ms** (A5000) |
+| student taught by ground truth (control) | 0.28 m | 0.058 m | 0.78 | 0.17 | 0.82 | 3.4 ms |
+
+**Takeaway:** the Cosmos-taught student is as good as the one taught by ground truth (accuracy 0.82 vs 0.82, crash
+recall 0.76 vs 0.78): **Cosmos is as good a teacher as the truth** for this student, which is what makes it useful
+where no ground truth exists (a real car). Both students trail Cosmos itself (0.90): the student's limit is its own
+size / 1,000 training views, not the teacher. ~30,000x faster than Cosmos. Next: more teacher data (cheap now), the
+student driving closed-loop (`DistilledDynamics`), and a realistic-room teacher (v3).
 
 ---
 

@@ -1,0 +1,36 @@
+{
+ "target": "teacher",
+ "data": [
+  "outputs/distill/teacher_v2"
+ ],
+ "starts": 1000,
+ "val_starts": 150,
+ "student": {
+  "ray_mae_m": 0.31964659690856934,
+  "front_mae_m": 0.08884768933057785,
+  "accuracy": 0.8238888888888889,
+  "crash_recall": 0.7635869565217391,
+  "false_alarm": 0.16061452513966482,
+  "crashes": 368,
+  "plans": 1800
+ },
+ "teacher (imagined frames)": {
+  "ray_mae_m": 0.23124806582927704,
+  "front_mae_m": 0.08592195063829422,
+  "accuracy": 0.9005555555555556,
+  "crash_recall": 0.7961956521739131,
+  "false_alarm": 0.07262569832402235,
+  "crashes": 368,
+  "plans": 1800
+ },
+ "exact readings": {
+  "ray_mae_m": 0.0,
+  "front_mae_m": 0.0,
+  "accuracy": 0.9455555555555556,
+  "crash_recall": 0.8641304347826086,
+  "false_alarm": 0.0335195530726257,
+  "crashes": 368,
+  "plans": 1800
+ },
+ "ms_per_64_candidates": 3.4900021040812135
+}
