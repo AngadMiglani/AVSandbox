@@ -9,7 +9,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 | 16 | 2026-12-06 | Stronger statistics (seeded benchmark, CIs, paired tests) + less weight on the current frame | `camera_only.py --tasks --now-horizon`, `compare_runs.py`, `train_student.py --blind --max-starts` | running |
 | 15 | 2026-12-06 | Distill Cosmos into a small fast future-obstacle predictor (and OWLv2 into a small detector) | `distill_teacher.py`, `train_student.py`, `dynamics/distilled.py` | Cosmos-taught student = truth-taught (0.82 vs 0.82 crash accuracy); 3.5 ms / 64 plans |
 | 14 | 2026-12-06 | Faster Cosmos imagination: fewer denoising steps, batched candidates, faster GPU | `scripts/cosmos_speed.py`, `camera_only.py --cosmos-steps` | 4 steps: 1.8x faster, no less accurate; RTX PRO 3.2x an A5000 |
-| 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | v3 stage 1 done: 10 rooms x 100 clips -> ft_data_v3 (1,000 clips, 27 GB, 35 A5000-h); 2 held-out rooms ready |
+| 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | v3 Cosmos in unseen realistic rooms: 21.8 dB vs frozen 17.6 / zero-shot 18.6 / v2 16.1 at 1 s; realistic probe 11 cm clearance error |
 | 12 | 2026-12-05 | Dataset v2: Cosmos fine-tuning clips with crashes, near-misses, recovery, looking around (not expert-only) | `make_clips.py --v2 [--mix ...]` | built, not yet trained |
 | 11 | 2026-12-05 | No goal coordinates, no free position: find the object with a detector, build its own map from the camera, explore what's unknown | `camera_only.py --goal object` | v2 (own-map collision checks, BUGS #17): 5/6, 0 crashes (v1: 3/6) |
 | 6 | 2026-12-01 | Collisions from a camera-frame probe instead of the map (video MPC) | `run_cosmos_mpc.py --collision probe` | measured (sim stand-in): 2/3 rooms, doorway stuck; 0 crashes |
@@ -38,7 +38,13 @@ futures barely matter, although the present goes stale as the car moves.
 - Distillation controls: `train_student.py --blind` (no plan input: does the student use the future?) and
   `--max-starts N` (data-scaling curves, fixed validation views: is Cosmos as good a teacher as the truth at every
   data size?).
-**Run / Result:** pending.
+**Run / Result:** benchmark pending.
+- Blind student (first pass, job 14124688, `--blind`, Cosmos v2 teacher): ray error 0.46 m vs 0.32 m for the student
+  that sees the plan, front error 0.12 vs 0.089 m, crash recall 0.66 vs 0.76, false alarms 0.08 vs 0.16, accuracy
+  0.87 vs 0.82. So the plan input clearly matters for *what* the student predicts, but a blind student that calls
+  fewer crashes scores higher plain accuracy. Not a clean comparison yet: the blind run loaded 1,045 views (v2
+  shards 8-15 were still being written), so its validation views differ. Fair rerun queued: `--blind --max-starts
+  1850` on the full 2,000 views, against the 1,850-view sighted student of the scaling curve (jobs 14126588, 14124695).
 
 ---
 
@@ -182,6 +188,26 @@ sofa (`goal.json`: OWLv2 query "sofa", start 4.9 m away facing it), camera = the
 - The detector side works: OWLv2 finds the sofa from the start at 0.53 ("couch" 0.51), but its box also covers the
   low shelf in front, so the floor-contact estimate lands at the shelf (1.7 m short of the sofa).
 - Next: the realistic probe (training rooms only), then re-drive.
+
+**Realistic probe (2026-12-07).** `train_probe.py` on 30,000 frames from the 10 training rooms' probe renders + the
+raycaster frames (job 14125393, 15 epochs, 152 s on one GPU), `models/probe_real.pt`. On the **2 held-out rooms**
+(never trained on): ray error 18.9 cm, front-clearance error 11.3 cm (6.7 cm near walls), danger recall 0.69, false
+alarms 0.16. The old probe on the living-room start frame read 0.007 m front clearance where the truth was 0.45 m.
+
+**Does fine-tuning make Cosmos imagine realistic rooms? (2026-12-07)** `cosmos_zero_shot.py --clip-dir
+outputs/cosmos/clips_realistic_heldout` on 40 clips in the 2 held-out rooms (20 each, seeds 90000+/91000+), 30
+steps, one A5000 each (`outputs/cosmos/eval_realistic/{zero_shot,v2,v3}`, side-by-side GIFs). Mean PSNR (dB):
+
+| model | trained on | full res 1 s / 3 s / 6 s | coarse 1 s / 3 s / 6 s |
+|---|---|---|---|
+| frozen frame (repeat frame 0) | - | 17.6 / 15.4 / 15.4 | 18.4 / 15.9 / 15.8 |
+| zero-shot Cosmos3-Edge | real AV video | 18.6 / 15.2 / 14.3 | 19.8 / 15.7 / 14.7 |
+| fine-tuned v2 (10k steps) | 4,000 cartoon sim clips | 16.1 / 14.3 / 12.8 | 16.6 / 14.5 / 12.9 |
+| **fine-tuned v3 (40k steps)** | v2 + 1,000 realistic clips (x2) | **21.8 / 19.5 / 18.6** | **23.7 / 20.2 / 19.1** |
+
+Takeaway: yes, Cosmos has to be fine-tuned on realistic rooms. v3 is the only model that beats standing still, by
++4.2 dB at 1 s and +3.2 dB at 6 s (full res), in rooms it never saw. The cartoon-only v2 is *worse* than zero-shot
+here (it learned the flat-color look), and zero-shot only matches the frozen frame.
 
 ---
 

@@ -91,7 +91,11 @@ car's actual motion as AV actions, 60 predicted frames compared with the real on
   layouts in no training set; 7 of the 8 clips above are in rooms the fine-tune saw): fine-tuned (7,500 steps) coarse
   PSNR **24.3 / 18.4 / 17.6** at 1 / 3 / 6 s vs zero-shot 18.7 / 14.6 / 14.2 and frozen 18.1 / 15.2 / 14.8. Same as
   in the seen rooms (24.5 / 18.5 / 17.0): the gain is not memorized layouts; it carries over to new rooms of the same
-  style (~3.6x lower MSE than zero-shot at 1 s). New *looks* (realistic rooms) are untested: EXPERIMENTS #13.
+  style (~3.6x lower MSE than zero-shot at 1 s).
+- **Unseen realistic rooms** (40 clips in the 2 held-out Infinigen rooms, EXPERIMENTS #13), full-res PSNR at
+  1 / 3 / 6 s: frozen 17.6 / 15.4 / 15.4, zero-shot 18.6 / 15.2 / 14.3, v2 (cartoon clips only) 16.1 / 14.3 / 12.8,
+  **v3 (v2 + 1,000 realistic clips, 40k steps on one RTX PRO 6000) 21.8 / 19.5 / 18.6**. The new look needs
+  realistic fine-tuning data; with it, the gain carries over to rooms the model never saw.
 - **What the GIFs show** (`outputs/cosmos/zero_shot/*.gif` on the cluster):
   - Motion direction is right. Turns move the scene the right way, so the action encoding works.
   - Appearance drifts once new parts of the room come into view: wrong colors and objects, a person,
