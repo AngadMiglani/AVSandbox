@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 19 | 2026-12-07 | safety / camera-only | Car never moved in the realistic living room: the probe's front head false-alarmed and the brake held it forever | (this commit) |
 | 18 | 2026-12-06 | Cosmos eval | Speed sweep PSNR inflated by parked windows (frozen = inf) | (this commit) |
 | 17 | 2026-12-06 | planner / camera-only | Camera-only car backed (and turned) into obstacles it couldn't see | (this commit) |
 | 16 | 2026-12-05 | Cosmos | Fine-tuned Cosmos crashed on the first denoising step (converter wrote the wrong backbone config) | (this commit) |
@@ -28,6 +29,24 @@ Add an entry for every fix. Template at the bottom.
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
 
 ---
+
+## 19. Car never moved in the realistic living room: the probe's front head false-alarmed and the brake held it forever
+
+**Symptom:** with the realistic probe (`models/probe_real.pt`), the no-imagination explorer in the held-out
+`livingroom_rand_3` found the sofa at once ("FOUND: going to it") but sat at its start pose for the full 120 s: timeout,
+2,384 safety stops, 4.20 m from the goal (`outputs/drives_v3/living_reactive/` on the cluster; job 14126587).
+**Cause:** reproduced headlessly at the start pose (`outputs/diag_start.py`): the probe's rays are right (1.4-3 m vs
+truth 1.8-3 m) but its front-clearance head reads -0.01 m where the truth is 0.45 m. The probe safety brake fires
+when that head is < 5 cm, so every forward command is cut; the car doesn't move, so the prerendered frame doesn't
+change, so the reading never changes: a deadlock. On 2,000 frames from the 2 held-out rooms the head brakes on 15% of
+frames with >= 30 cm of room (25% of all safe frames). (The old raycaster probe brakes on all of them.)
+**Fix:** `SafetyConfig.probe_confirm_rays_m` / `camera_only.py --brake-confirm-rays M`: brake only if the head says
+< 5 cm *and* the probe's own 9 rays put an obstacle within M of the car's front outline
+(`safety.ray_front_clearance`). On the same held-out frames, M = 0.2: false brakes with >= 30 cm of room 15% -> 0%,
+all false brakes 25% -> 9%; catches 52% of true contacts instead of 67% (many are beside the car, outside the view,
+which the own-map check of BUGS #17 covers). Default None = the original behavior, so the sandbox results stand.
+**Verification:** re-drive of the living room with `--brake-confirm-rays 0.2` (EXPERIMENTS #13).
+**Regression test:** `tests/test_camera_only.py::test_brake_needs_the_rays_to_agree_when_confirm_is_on`.
 
 ## 18. Speed sweep PSNR inflated by parked windows (frozen = inf)
 

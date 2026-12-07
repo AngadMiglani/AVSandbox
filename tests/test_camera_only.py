@@ -93,6 +93,25 @@ def test_probe_safety_brakes_forward_only_and_ignores_the_map():
     assert a[1] == 0.7 and not info["emergency_stop"]
 
 
+def test_brake_needs_the_rays_to_agree_when_confirm_is_on():
+    """BUGS #19: in the held-out living room the realistic probe's front head read -0.01 m on open floor (truth 0.45 m,
+    rays 1.4-3 m); the brake fired every step, the parked car saw the same frame forever and never moved."""
+    car = CarParams()
+    open_floor = FakeProbe(rays=np.full(N_RAYS, 2.0), front=-0.01)  # head says contact, rays say 2 m of floor
+    old = SafetyFilter(NoMapRoom([0, 0]), car, BicycleDynamics(car), SafetyConfig(clearance_source="probe"),
+                       probe=open_floor)
+    assert old.filter(obs_at(), np.array([0.0, 0.7]))[1]["emergency_stop"]  # default unchanged
+    cfg = SafetyConfig(clearance_source="probe", probe_confirm_rays_m=0.2)
+    new = SafetyFilter(NoMapRoom([0, 0]), car, BicycleDynamics(car), cfg, probe=open_floor)
+    a, info = new.filter(obs_at(), np.array([0.0, 0.7]))
+    assert a[1] == 0.7 and not info["emergency_stop"]
+    rays = np.full(N_RAYS, RAY_RANGE)
+    rays[N_RAYS // 2] = 0.05  # a wall right at the camera: the rays agree, so it still brakes
+    wall = SafetyFilter(NoMapRoom([0, 0]), car, BicycleDynamics(car), cfg, probe=FakeProbe(rays=rays, front=0.0))
+    a, info = wall.filter(obs_at(), np.array([0.0, 0.7]))
+    assert a[1] == 0.0 and info["emergency_stop"] and info["ray_clearance"] < 0.2
+
+
 def test_reactive_model_sees_only_what_is_in_front_now():
     rays = np.full(N_RAYS, RAY_RANGE)
     rays[N_RAYS // 2] = 0.6  # the center ray hits a wall 0.6 m ahead of the camera

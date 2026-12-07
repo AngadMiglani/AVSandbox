@@ -186,7 +186,8 @@ def _build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng):
         return Agent(env, BicycleDynamics(car), mpc, ScoreWeights(), **common)
     if cond == "map_straight":
         return Agent(env, BicycleDynamics(car), mpc, ScoreWeights(goal_source="euclidean"), **common)
-    camera = dict(weights=ScoreWeights(**CAMERA_WEIGHTS), safety=SafetyConfig(clearance_source="probe"),
+    camera = dict(weights=ScoreWeights(**CAMERA_WEIGHTS), safety=SafetyConfig(clearance_source="probe",
+                                                                                  probe_confirm_rays_m=args.brake_confirm_rays),
                   safety_probe=probe)
     if cond == "camera_reactive":
         model = ReactiveProbeDynamics(probe, car)
@@ -227,6 +228,9 @@ def main():
     ap.add_argument("--now-horizon", type=float, default=None,
                     help="imagination conditions: obstacles seen in the CURRENT frame only count for the plan's first N s; "
                          "imagination decides the rest (EXPERIMENTS #16). Default: the whole plan")
+    ap.add_argument("--brake-confirm-rays", type=float, default=None,
+                    help="safety brake fires only if the probe's rays also put an obstacle within this many m of the "
+                         "car's front (BUGS #19; 0.2 for realistic rooms). Default: the front-clearance head alone")
     ap.add_argument("--tasks", type=int, default=0,
                     help="seeded benchmark: N random rooms with the red backpack (overrides --rooms; implies --goal object)")
     ap.add_argument("--task-seed", type=int, default=TASK_SEED)

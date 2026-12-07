@@ -26,6 +26,24 @@ class SafetyConfig:
     # something (a bumper-sensor-like check; EXPERIMENTS #9).
     clearance_source: str = "map"
     probe_stop_m: float = 0.05
+    # BUGS #19: also require the probe's 9 rays to put an obstacle within this distance of the car's front outline
+    # before braking (the front-clearance head alone false-alarms on unfamiliar-looking frames, and a parked car sees
+    # the same frame forever). None = the head alone (the original behavior).
+    probe_confirm_rays_m: float | None = None
+
+
+def ray_front_clearance(rays: np.ndarray, car: CarParams, cam=None) -> float:
+    """Distance from the front half of the car's outline to the nearest obstacle point the probe's rays put in view
+    (the probe's own clearance label, but read off its rays; CLEAR_MAX when every ray is out of range)."""
+    from sandbox.dynamics.reactive import ray_points
+    from sandbox.probe import CLEAR_MAX, CLEAR_MIN, RENDER, front_points
+
+    s = np.zeros(5)  # car frame
+    pts = ray_points(rays, s, cam or RENDER)
+    if len(pts) == 0:
+        return CLEAR_MAX
+    d = np.linalg.norm(front_points(s, car)[:, None] - pts[None], axis=-1).min()
+    return float(np.clip(d, CLEAR_MIN, CLEAR_MAX))
 
 
 class SafetyFilter:
@@ -62,9 +80,14 @@ class SafetyFilter:
         if self.cfg.clearance_source == "probe":
             if self.probe is None or obs.image is None:
                 raise ValueError("clearance_source='probe' needs a probe and a camera image")
-            front = float(self.probe(np.asarray(obs.image)[None, None])[0, 0])
+            out = self.probe.outputs(np.asarray(obs.image)[None, None])[0, 0]
+            front = float(out[-1])
             info["probe_clearance"] = front
-            if a[1] > 0 and front < self.cfg.probe_stop_m:  # only forward motion; the camera can't see behind
+            stop = front < self.cfg.probe_stop_m
+            if stop and self.cfg.probe_confirm_rays_m is not None:
+                info["ray_clearance"] = ray_front_clearance(out[:-1], self.car)
+                stop = info["ray_clearance"] < self.cfg.probe_confirm_rays_m
+            if a[1] > 0 and stop:  # only forward motion; the camera can't see behind
                 a = np.array([a[0], 0.0])
                 info["emergency_stop"] = True
         elif obs.state is not None and self._collides_soon(obs, a, pending):
