@@ -98,3 +98,16 @@ def test_perfect_imagination_draws_from_the_true_pose_when_the_car_plans_in_its_
     naive = SimRenderBackend(room, COSMOS_CAMERA)
     naive.state0 = est
     assert not np.array_equal(naive.generate(first, fwd), ref.generate(first, fwd))  # the old behavior: wrong view
+
+
+def test_training_clips_can_show_balls_rolling_across_the_route():
+    from sandbox.data.clips import render_frames
+    from sandbox.data.clips_v2 import make_clip_v2
+
+    room = corridor_with_ball()
+    states = np.tile([0.6, 1.0, 0.0, 0.0, 0.0], (41, 1))  # parked, looking at the track
+    frames = render_frames(room, states, COSMOS_CAMERA, 0.05)
+    assert len(frames) == 21 and np.abs(frames[0].astype(int) - frames[14].astype(int)).mean() > 0.5  # the ball moved
+    plain = make_clip_v2(3, "crash", seconds=2.0)
+    moving = make_clip_v2(3, "crash", seconds=2.0, movers=2)
+    assert plain.frames.shape == moving.frames.shape and not np.array_equal(plain.frames, moving.frames)

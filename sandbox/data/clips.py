@@ -49,7 +49,13 @@ def render_frames(room, states: np.ndarray, cam: CameraParams, dt: float) -> np.
     """10 fps frames (every `stride`-th 20 Hz state) of a state sequence."""
     stride = int(round(1.0 / (AV_FPS * dt)))
     camera = Camera(room, cam)
-    return np.stack([camera.render(s) for s in states[::stride]])
+    if not hasattr(room, "at"):
+        return np.stack([camera.render(s) for s in states[::stride]])
+    frames = []  # moving obstacles (EXPERIMENTS #17): each frame shows them where they were at that step
+    for k in range(0, len(states), stride):
+        camera.set_room(room.at(k * dt))
+        frames.append(camera.render(states[k]))
+    return np.stack(frames)
 
 
 def clip_task(seed: int) -> Task:
@@ -62,9 +68,17 @@ def clip_task(seed: int) -> Task:
     return Task(seed, room, start, Goal(goal))
 
 
-def make_clip(index: int, seconds: float = 6.0, cam: CameraParams | None = None, base_seed: int = 5000) -> Clip:
+def make_clip(index: int, seconds: float = 6.0, cam: CameraParams | None = None, base_seed: int = 5000,
+              movers: int = 0) -> Clip:
+    """movers: add this many balls rolling across the route (EXPERIMENTS #17); 0 = the original static clip."""
     cam = cam or CameraParams(width=832, height=480)
     task = clip_task(base_seed + index)
+    if movers:
+        from sandbox.env.movers import add_crossing_movers
+
+        room = add_crossing_movers(task.room, np.random.default_rng([base_seed + index, 17]), task.start[:2],
+                                   task.room.goal_point(task.goal), n=movers, keep_clear_of_start_m=0.4)
+        task = Task(task.seed, room, task.start, task.goal)
     car = CarParams()
     env = RCCarEnv(task.room, car_params=car, use_camera=False, max_steps=10_000)
     agent = make_agent("mppi", "bicycle", env, car, seed=index)

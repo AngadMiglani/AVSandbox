@@ -32,12 +32,12 @@ def one(args):
 def one_v2(args):
     from sandbox.data.clips_v2 import clip_stats, make_clip_v2
 
-    index, source, base_seed, out, seconds, vary = args
+    index, source, base_seed, out, seconds, vary, movers = args
     path = Path(out) / f"clip_{base_seed + index}.npz"
     if path.exists():
         clip = Clip.load(path)
     else:
-        clip = make_clip_v2(index, source, seconds, base_seed=base_seed, vary_appearance=vary)
+        clip = make_clip_v2(index, source, seconds, base_seed=base_seed, vary_appearance=vary, movers=movers)
         clip.save(path)
     return clip_stats(clip)
 
@@ -51,6 +51,8 @@ def main():
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--v2", action="store_true", help="dataset v2: mixed action sources (EXPERIMENTS #12)")
     ap.add_argument("--mix", default=None, help="v2 source fractions, e.g. 'crash=0.3,expert=0.7' (default: DEFAULT_MIX)")
+    ap.add_argument("--movers", type=int, default=0,
+                    help="v2: add N balls rolling across each clip's route (EXPERIMENTS #17); default 0 = static")
     ap.add_argument("--vary-appearance", action="store_true", help="v2: random floor/ceiling colors and tile size")
     args = ap.parse_args()
     t0 = time.perf_counter()
@@ -72,14 +74,14 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     mix = parse_mix(args.mix)
     sources = assign_sources(args.n, mix, seed=base)
-    jobs = [(i, s, base, str(out), args.seconds, args.vary_appearance) for i, s in enumerate(sources)]
+    jobs = [(i, s, base, str(out), args.seconds, args.vary_appearance, args.movers) for i, s in enumerate(sources)]
     rows = []
     with ProcessPoolExecutor(args.workers) as ex:
         for k, row in enumerate(ex.map(one_v2, jobs, chunksize=2), 1):
             rows.append(row)
             if k % 100 == 0 or k == args.n:
                 print(f"{k}/{args.n} clips ({time.perf_counter() - t0:.0f}s)", flush=True)
-    summary = dict(mix=mix, base_seed=base, seconds=args.seconds, vary_appearance=args.vary_appearance,
+    summary = dict(mix=mix, base_seed=base, seconds=args.seconds, vary_appearance=args.vary_appearance, movers=args.movers,
                    wall_seconds=time.perf_counter() - t0, **summarize(rows))
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps({k: v for k, v in summary.items() if k != "per_source"}, indent=1))

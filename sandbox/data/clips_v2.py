@@ -271,20 +271,21 @@ def _appearance(rng, cam: CameraParams) -> CameraParams:
 
 
 def make_clip_v2(index: int, source: str, seconds: float = 6.0, base_seed: int = BASE_SEED,
-                 cam: CameraParams | None = None, vary_appearance: bool = False) -> Clip:
+                 cam: CameraParams | None = None, vary_appearance: bool = False, movers: int = 0) -> Clip:
     """One v2 clip driven by `source` (see the module docstring)."""
     seed = base_seed + index
     cam = cam or CameraParams(width=832, height=480)
     if source == "expert":
         clip = make_clip(index, seconds, cam=_appearance(np.random.default_rng(seed + 7), cam) if vary_appearance
-                         else cam, base_seed=base_seed)
+                         else cam, base_seed=base_seed, movers=movers)
         clip.source, clip.contact_steps = "expert", np.zeros(0, int)
         return clip
     if source not in SOURCES:
         raise ValueError(f"unknown source {source!r}")
     car = CarParams()
     n = int(round(seconds / car.dt))
-    room, run, rng = _pick_episode(seed, source, car, n)
+    room, run, rng = _pick_episode(seed, source, car, n, movers)
+    room = run.env.room  # with movers: the DynamicRoom the episode ran in
     states = np.array(run.states[: n + 1])
     states = np.concatenate([states, np.repeat(states[-1:], n + 1 - len(states), 0)])
     view = _appearance(rng, cam) if vary_appearance else cam
@@ -292,19 +293,19 @@ def make_clip_v2(index: int, source: str, seconds: float = 6.0, base_seed: int =
                 np.array(sorted(set(run.contacts)), int))
 
 
-def _pick_episode(seed: int, source: str, car: CarParams, n: int):
+def _pick_episode(seed: int, source: str, car: CarParams, n: int, movers: int = 0):
     """(room, run, rng) for clip `seed`; deterministic. Some rooms have no suitable start for a source (e.g. no
     object to near-miss): then another room is drawn."""
     for attempt in range(20):
         rng = np.random.default_rng([seed, attempt])
         room = _task_room(seed, rng)
-        run = _episode(source, room, car, n, rng, seed)
+        run = _episode(source, room, car, n, rng, seed, movers)
         if run is not None:
             return room, run, rng
     raise RuntimeError(f"no {source} episode found for seed {seed}")
 
 
-def _episode(source: str, room: Room, car: CarParams, n: int, rng, seed: int) -> _Run | None:
+def _episode(source: str, room: Room, car: CarParams, n: int, rng, seed: int, movers: int = 0) -> _Run | None:
     start, target = None, None
     if source in ("crash", "recovery"):
         found = _start_facing(room, rng, car, objects_only=bool(rng.random() < 0.4))
@@ -324,6 +325,12 @@ def _episode(source: str, room: Room, car: CarParams, n: int, rng, seed: int) ->
     if start is None:
         return None
     goal = _goal_far_from(room, rng, car, start) or Goal(tuple(start[:2] + 1.0))
+    if movers:  # balls rolling across where this clip drives (toward its target, else its goal); own rng: the
+        from sandbox.env.movers import add_crossing_movers  # static part of the episode stays as without movers
+
+        aim = target if target is not None else np.asarray(goal.target, float)
+        room = add_crossing_movers(room, np.random.default_rng([seed, 17]), start[:2], aim, n=movers,
+                                   keep_clear_of_start_m=0.4)
     env = RCCarEnv(room, car_params=car, use_camera=False, max_steps=10 * n, terminate_on_collision=False)
     env.reset(seed=seed, options={"room": room, "start": tuple(start[:3]), "goal": goal})
     run = _Run(env, car, n, rng)
