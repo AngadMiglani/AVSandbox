@@ -6,8 +6,8 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
-| 17 | 2026-12-07 | Moving obstacles: does imagining the future help when things move? (50-task benchmark) | `camera_only.py --movers N`, `sandbox/env/movers.py`, `slurm/movers_bench.sbatch` | running |
-| 16 | 2026-12-06 | Stronger statistics (seeded benchmark, CIs, paired tests) + less weight on the current frame | `camera_only.py --tasks --now-horizon`, `compare_runs.py`, `train_student.py --blind --max-starts` | running |
+| 17 | 2026-12-07 | Moving obstacles: does imagining the future help when things move? (200-task benchmark) | `camera_only.py --movers N`, `sandbox/env/movers.py`, `slurm/movers_bench.sbatch` | static: no gain (42 vs 42%); balls: 16 -> 18% (n.s.); no own map 21 -> 26% (p = 0.008 vs default) |
+| 16 | 2026-12-06 | Stronger statistics (seeded benchmark, CIs, paired tests) + less weight on the current frame | `camera_only.py --tasks --now-horizon`, `compare_runs.py`, `train_student.py --blind --max-starts` | blind student much worse on rays (0.45 vs 0.29 m); Cosmos-taught ~ truth-taught at every data size |
 | 15 | 2026-12-06 | Distill Cosmos into a small fast future-obstacle predictor (and OWLv2 into a small detector) | `distill_teacher.py`, `train_student.py`, `dynamics/distilled.py` | Cosmos-taught student = truth-taught (0.82 vs 0.82 crash accuracy); 3.5 ms / 64 plans |
 | 14 | 2026-12-06 | Faster Cosmos imagination: fewer denoising steps, batched candidates, faster GPU | `scripts/cosmos_speed.py`, `camera_only.py --cosmos-steps` | 4 steps: 1.8x faster, no less accurate; RTX PRO 3.2x an A5000 |
 | 13 | 2026-12-05 | Realistic Blender rooms as the world Cosmos drives in (not display renders) | `docs/RENDER.md`, `scripts/render/room_camera.py` | v3 Cosmos in unseen realistic rooms: 21.8 dB vs frozen 17.6 / zero-shot 18.6 / v2 16.1 at 1 s; realistic probe 11 cm clearance error |
@@ -53,7 +53,34 @@ held-out ball clips (+ v4m on the realistic held-out rooms); the benchmark merge
 (`outputs/movers_bench/{movers,static}/compare.md`).
 **Dodge video (no imagination, task_100001):** the car stops at a gap in a wall while the yellow ball rolls through
 it, then goes; reached the backpack in 29.6 s, 155 safety stops (`outputs/movers_videos/reactive_successes/`).
-**Result:** pending.
+
+**Result (2026-12-07, 200 seeded tasks, 120 s, same tasks for every condition; paired exact McNemar vs no imagination):**
+
+| | condition | success (95% CI) | collisions (with a ball; car stopped) | timeouts | vs no imagination |
+|---|---|---|---|---|---|
+| static | no imagination | 84/200 = 42% (35-49%) | 32 | 84 | - |
+| static | perfect imagination, now 0.5 s | 85/200 = 42% (36-49%) | 29 | 86 | 9 vs 8 tasks, p = 1.0 |
+| balls | no imagination | 31/200 = 16% (11-21%) | 109 (76; 13) | 60 | - |
+| balls | perfect imagination | 35/200 = 18% (13-23%) | 101 (70; 19) | 64 | 12 vs 8, p = 0.50 |
+| balls | perfect imagination, now 0.5 s | 36/200 = 18% (13-24%) | 100 (69; 17) | 64 | 13 vs 8, p = 0.38 |
+| balls | no imagination, own map off | 42/200 = 21% (16-27%) | 122 (95; 19) | 36 | 30 vs 19, p = 0.15 |
+| balls | perfect imagination, own map off | **52/200 = 26% (20-32%)** | 108 (90; 23) | 40 | **39 vs 18, p = 0.008** |
+
+Paired, both without the own map: perfect imagination 29 tasks vs 19 for no imagination, p = 0.19.
+- **Static rooms: imagination adds nothing** (42% vs 42%, 9 vs 8 tasks): as expected, the future is the same room.
+- **With balls, perfect imagination helps a little but not significantly** (18% vs 16%; 70 vs 76 ball hits). Its
+  clearest win: task_100005 (video below).
+- **The car's own map hurts in a moving world**: it remembers each ball as a wall where it last saw it; turning it off
+  lifts both (16 -> 21%, 18 -> 26%). Imagination without the map is the best condition and the only one significantly
+  better than the default car (p = 0.008), but against no imagination *also* without the map the gain (29 vs 19 tasks)
+  is not significant at 200 tasks.
+- Collisions dominate (about half the drives, ~35-45% with a ball, 13-23 of them the ball running into a stopped
+  car): even a perfect picture of the future leaves the planner (12 candidates, 2 s, replan every 0.5 s) too slow
+  to get out of the way. Next: map that forgets / ignores moving things; more candidates or faster replanning; the
+  Cosmos v4m fine-tune on ball clips (chain re-run after BUGS #21).
+- **Dodge video (task_100005):** same task, same ball: no imagination drives into the gap as the yellow ball rolls
+  through it and hits it at 10.3 s; perfect imagination sees the ball arriving in its imagined futures, holds back,
+  and reaches the backpack at 41.8 s (`outputs/movers_videos/task_100005/` on the cluster).
 
 ---
 
@@ -81,6 +108,20 @@ futures barely matter, although the present goes stale as the car moves.
   fewer crashes scores higher plain accuracy. Not a clean comparison yet: the blind run loaded 1,045 views (v2
   shards 8-15 were still being written), so its validation views differ. Fair rerun queued: `--blind --max-starts
   1850` on the full 2,000 views, against the 1,850-view sighted student of the scaling curve (jobs 14126588, 14124695).
+- **Fair rerun (same 1,850 training views, same 150 validation views):** blind ray error 0.445 m vs sighted 0.288 m,
+  crash recall 0.65 vs 0.75, false alarms 0.08 vs 0.11, accuracy 0.86 vs 0.86. The student does use the plan: it
+  predicts distances and catches crashes much better when it sees the plan.
+- **Data scaling (Cosmos v2 teacher vs ground truth, same validation views):**
+
+| training views | Cosmos-taught rays / recall / accuracy | truth-taught rays / recall / accuracy |
+|---|---|---|
+| 250 | 0.347 m / 0.73 / 0.85 | 0.304 m / 0.77 / 0.84 |
+| 500 | 0.320 m / 0.75 / 0.85 | 0.272 m / 0.78 / 0.83 |
+| 1,000 | 0.299 m / 0.76 / 0.85 | 0.246 m / 0.78 / 0.85 |
+| 1,850 | 0.288 m / 0.75 / 0.86 | 0.227 m / 0.79 / 0.86 |
+
+  Both improve with data; crash accuracy is equal at every size, the truth-taught student keeps a ~5 cm edge in ray
+  error and ~0.03 in recall: Cosmos is nearly as good a teacher, with a small fixed gap from its imagination errors.
 
 ---
 
