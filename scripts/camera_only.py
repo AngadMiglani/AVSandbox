@@ -316,10 +316,19 @@ def main():
                                                    chosen=int(np.argmin(plan.score.total))))
             t0 = time.perf_counter()
             hits = []  # what the car hit first, and its speed then (~0 = a ball ran into the stopped car)
+            closest = [np.inf, None]  # closest the car's disc cover came to a moving ball (m), and when (s)
 
             def on_step_hits(env, action, plan, sinfo, info, inner=on_step):
                 if info["collided"] and not hits:
                     hits.append((info["collision_objects"], env.last_hit_speed))
+                if getattr(env.room, "movers", None):
+                    from sandbox.env.car import car_discs
+
+                    c, r = car_discs(env.car.state.to_array(), car)
+                    d = min(float((np.linalg.norm(c - m.center(env.t), axis=-1) - r - m.radius).min())
+                            for m in env.room.movers)
+                    if d < closest[0]:
+                        closest[:] = [d, env.t]
                 if inner is not None:
                     inner(env, action, plan, sinfo, info)
 
@@ -331,7 +340,8 @@ def main():
             row = dict(condition=cond, room=room, goal=args.goal, success=r.success, collided=r.collided,
                        timeout=not (r.reached or r.collided), sim_seconds=r.time_s, final_goal_dist=r.final_goal_dist,
                        emergency_stops=r.n_emergency_stops, wall_seconds=time.perf_counter() - t0,
-                       hit=hits[0][0] if hits else [], hit_speed=hits[0][1] if hits else None)
+                       hit=hits[0][0] if hits else [], hit_speed=hits[0][1] if hits else None,
+                       closest_ball_m=None if closest[1] is None else closest[0], closest_ball_t=closest[1])
             rows.append(row)
             what = "reached" if r.success else "COLLIDED" if r.collided else "timeout"
             print(f"{cond:20s} {room:14s} {what:8s} {r.time_s:5.1f}s sim  goal dist {r.final_goal_dist:4.2f} m  "
