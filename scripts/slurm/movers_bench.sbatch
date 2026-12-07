@@ -7,6 +7,7 @@
 #   sbatch --array=0-49 scripts/slurm/movers_bench.sbatch                 all 5 per task (~4 h of CPU per task)
 #   for r in movers/reactive movers/imagine movers/imagine_now05 static/reactive static/imagine_now05; do
 #     RUN=$r sbatch --array=0-49 --job-name=rc-movers-${r//\//-} scripts/slurm/movers_bench.sbatch; done   # 250 jobs
+#   more tasks: TASK_SEED=100050 RUN=... sbatch --array=0-149 ... (seeds 100050-100199, same output folders)
 #   then: .venv/bin/python scripts/merge_runs.py outputs/movers_bench && compare_runs.py (printed by merge_runs)
 #SBATCH --job-name=rc-movers
 #SBATCH --partition=compsci
@@ -28,5 +29,7 @@ run() {  # <group> <name> <condition> <extra args>; RUN=<group>/<name> runs only
 run movers reactive        camera_reactive    "--movers 2"
 run movers imagine         camera_imagine_sim "--movers 2"
 run movers imagine_now05   camera_imagine_sim "--movers 2 --now-horizon 0.5"
+run movers reactive_nomap  camera_reactive    "--movers 2 --own-map off"   # no memory of seen obstacles: a ball
+run movers imagine_nomap   camera_imagine_sim "--movers 2 --own-map off"   # isn't remembered as a wall where it was
 run static reactive        camera_reactive    ""
 run static imagine_now05   camera_imagine_sim "--now-horizon 0.5"
