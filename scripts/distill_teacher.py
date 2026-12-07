@@ -48,6 +48,39 @@ def start_view(seed: int, car: CarParams):
     return room, s, frame
 
 
+def realistic_views(root: str, shard: int, n: int, car: CarParams, min_front_m: float = 0.15):
+    """Start views from the realistic training rooms' probe renders (EXPERIMENTS #13): frames rendered in Blender at
+    random poses, with the room's floor plan for exact labels. Yields (room, state (5,), frame, view id)."""
+    import json
+
+    from PIL import Image
+
+    from sandbox.render.floorplan_room import load_floorplan_room
+
+    man = json.loads(Path(root, "manifest.json").read_text())
+    rooms = sorted(r["id"] if isinstance(r, dict) else r for r in (man["rooms"] if "rooms" in man else man)
+                   if (r.get("split") if isinstance(r, dict) else None) == "train")
+    cands = []
+    for rid in rooms:
+        lab = np.load(Path(root, rid, "probe", "labels.npz"))
+        cands += [(rid, i) for i in np.flatnonzero(lab["y"][:, 9] > min_front_m)]
+    rng = np.random.default_rng(1234)
+    order = rng.permutation(len(cands))
+    picked = [cands[i] for i in order[shard * n: (shard + 1) * n]]
+    cache = {}
+    for k, (rid, i) in enumerate(picked):
+        if rid not in cache:
+            cache[rid] = (load_floorplan_room(Path(root, rid, "camera", "floorplan.npz")),
+                          np.load(Path(root, rid, "probe", "labels.npz"))["states"])
+        room, states = cache[rid]
+        s = np.array(states[i], dtype=float)
+        if room.collides(s, car):
+            continue
+        s[3] = np.random.default_rng(BASE_SEED + shard * 10_000 + k).uniform(0.0, 0.6)  # moving 0-0.6 m/s
+        frame = np.asarray(Image.open(Path(root, rid, "probe", "frames", f"f_{i:06d}.png")).convert("RGB"))
+        yield room, s, frame, f"{rid}/{i}"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--teacher", choices=["cosmos", "sim"], default="cosmos")
@@ -57,6 +90,10 @@ def main():
     ap.add_argument("--shard", type=int, default=0)
     ap.add_argument("--probe", default="models/probe.pt")
     ap.add_argument("--out", default="outputs/distill/teacher")
+    ap.add_argument("--views-root", default=None,
+                    help="realistic rooms: start views from <root>/<train room>/probe/ (Blender renders) instead of sim")
+    ap.add_argument("--keep-imagined", action="store_true",
+                    help="also store the imagined frames at probe size (96x160), to re-read them with another probe")
     args = ap.parse_args()
 
     import torch
@@ -69,15 +106,26 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     path_model = BicycleDynamics(car)
     cosmos_backend = DiffusersBackend(args.cosmos_model, steps=args.cosmos_steps) if args.teacher == "cosmos" else None
-    rec = dict(frame0=[], state0=[], actions=[], teacher=[], gt=[], collides=[], seed=[])
-    seed0 = BASE_SEED + args.shard * 10_000
-    t_start, done, seed = time.perf_counter(), 0, seed0
-    while done < args.starts:
-        seed += 1
-        sv = start_view(seed, car)
-        if sv is None:
-            continue
-        room, s0, frame = sv
+    rec = dict(frame0=[], state0=[], actions=[], teacher=[], gt=[], collides=[], seed=[], view=[])
+    if args.keep_imagined:
+        rec["imagined"] = []
+
+    def sim_views():
+        seed = BASE_SEED + args.shard * 10_000
+        while True:
+            seed += 1
+            sv = start_view(seed, car)
+            if sv is not None:
+                yield (*sv, f"sim/{seed}")
+
+    views = realistic_views(args.views_root, args.shard, args.starts * 2, car) if args.views_root else sim_views()
+    t_start, done = time.perf_counter(), 0
+    for k, (room, s0, frame, view) in enumerate(views):
+        if done >= args.starts:
+            break
+        seed = BASE_SEED + args.shard * 10_000 + k
+        if args.views_root and args.teacher == "sim":
+            raise SystemExit("--teacher sim renders the raycaster room; for realistic views use --teacher cosmos")
         backend = cosmos_backend or SimRenderBackend(room, COSMOS_CAMERA)
         model = CosmosDynamics(backend, path_model=path_model, car=car, seed=seed)
         acts = CandidateSampler(SamplerConfig(n_candidates=CANDIDATES, horizon=HORIZON),
@@ -95,6 +143,9 @@ def main():
         rec["gt"].append(gt.astype(np.float32))
         rec["collides"].append([bool(any(room.collides(st, car) for st in roll.states[k])) for k in range(len(acts))])
         rec["seed"].append(seed)
+        rec["view"].append(view)
+        if args.keep_imagined:
+            rec["imagined"].append(prepare(roll.frames))  # (K, F, 96, 160, 3) uint8
         done += 1
         if done % 5 == 0 or done == args.starts:
             np.savez_compressed(out / f"shard_{args.shard:03d}.npz", **{k: np.asarray(v) for k, v in rec.items()},

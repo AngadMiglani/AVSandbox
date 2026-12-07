@@ -8,6 +8,7 @@ Same rooms, same planner (random shooting, same candidates / horizon / replan ra
   camera_imagine_sim  camera only + a *perfect* video model (renders each candidate's future): the ceiling of
                       imagination
   camera_cosmos       camera only + Cosmos imagining each candidate's future (cluster GPU; --cosmos-model)
+  camera_distilled    camera only + Cosmos's distilled student (fast, no video; --student)
 
 Camera-only conditions: goal = straight-line distance to the destination point (a GPS-like waypoint), collisions =
 clearance probe on frames, safety filter = probe on the current frame. No map reaches the decision.
@@ -38,7 +39,7 @@ from sandbox.planner.safety import SafetyConfig
 from sandbox.planner.sampler import SamplerConfig
 from sandbox.planner.scorer import ScoreWeights
 
-CONDITIONS = ["map_oracle", "map_straight", "camera_reactive", "camera_imagine_sim", "camera_cosmos"]
+CONDITIONS = ["map_oracle", "map_straight", "camera_reactive", "camera_imagine_sim", "camera_cosmos", "camera_distilled"]
 CAMERA_WEIGHTS = dict(collision_source="probe", goal_source="euclidean")
 
 
@@ -173,6 +174,10 @@ def _build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng):
     elif cond == "camera_cosmos":
         model = CosmosDynamics(DiffusersBackend(args.cosmos_model, steps=args.cosmos_steps), probe=probe, seed=args.seed,
                                clearance_mode=args.clearance, car=car)
+    elif cond == "camera_distilled":  # EXPERIMENTS #15: Cosmos's small student, no video drawn
+        from sandbox.dynamics.distilled import DistilledDynamics
+
+        model = DistilledDynamics(args.student, car=car, probe=probe)
     else:
         raise ValueError(cond)
     prefilter = ReactiveProbeDynamics(probe, car) if args.imagine_top_k else None  # bicycle path + rays seen now
@@ -193,6 +198,8 @@ def main():
     ap.add_argument("--replan-every", type=int, default=10)
     ap.add_argument("--probe", default="models/probe.pt")
     ap.add_argument("--cosmos-model", default="nvidia/Cosmos3-Edge")
+    ap.add_argument("--student", default="models/student_v2_teacher.pt",
+                    help="camera_distilled: the distilled student checkpoint (EXPERIMENTS #15)")
     ap.add_argument("--cosmos-steps", type=int, default=30,
                     help="denoising steps per imagined future (EXPERIMENTS #14: 4 is 1.8x faster, no less accurate)")
     ap.add_argument("--imagine-top-k", type=int, default=0,
