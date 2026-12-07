@@ -111,3 +111,5 @@ def test_training_clips_can_show_balls_rolling_across_the_route():
     plain = make_clip_v2(3, "crash", seconds=2.0)
     moving = make_clip_v2(3, "crash", seconds=2.0, movers=2)
     assert plain.frames.shape == moving.frames.shape and not np.array_equal(plain.frames, moving.frames)
+    for idx in range(4):  # the expert source takes another code path (clips.make_clip); it crashed job 14127629
+        assert make_clip_v2(idx, "expert", seconds=1.0, movers=2).frames.shape[0] == 11

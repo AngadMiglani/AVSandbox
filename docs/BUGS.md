@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 21 | 2026-12-07 | data / clips | Moving-ball clip generation crashed on expert clips (`Task` has no `seed`) | (this commit) |
 | 20 | 2026-12-07 | camera-only / imagination | Perfect imagination drew the view from the wrong place when the car plans in its odometry frame | (this commit) |
 | 19 | 2026-12-07 | safety / camera-only | Car never moved in the realistic living room: the probe's front head false-alarmed and the brake held it forever | (this commit) |
 | 18 | 2026-12-06 | Cosmos eval | Speed sweep PSNR inflated by parked windows (frozen = inf) | (this commit) |
@@ -30,6 +31,18 @@ Add an entry for every fix. Template at the bottom.
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
 
 ---
+
+## 21. Moving-ball clip generation crashed on expert clips (`Task` has no `seed`)
+
+**Symptom:** the overnight v4m chain (EXPERIMENTS #17) stopped at its first job: `make_clips.py --v2 --movers 2` died
+after 18 s with `AttributeError: 'Task' object has no attribute 'seed'` (job 14127629), so the fine-tune, export and
+evals behind it never ran.
+**Cause:** the movers option for the expert source (`clips.make_clip`) rebuilt the task as `Task(task.seed, ...)`;
+the field is `idx`. The test only generated a `crash` clip, which takes the other code path (`clips_v2._episode`).
+**Fix:** `dataclasses.replace(task, room=room)`.
+**Verification:** pytest; the chain re-run.
+**Regression test:** `tests/test_movers.py::test_training_clips_can_show_balls_rolling_across_the_route` now also
+makes expert clips with balls.
 
 ## 20. Perfect imagination drew the view from the wrong place when the car plans in its odometry frame
 

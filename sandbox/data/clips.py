@@ -7,7 +7,7 @@ Seeds 5000+ so clips never overlap the eval tasks (1000+).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -78,7 +78,7 @@ def make_clip(index: int, seconds: float = 6.0, cam: CameraParams | None = None,
 
         room = add_crossing_movers(task.room, np.random.default_rng([base_seed + index, 17]), task.start[:2],
                                    task.room.goal_point(task.goal), n=movers, keep_clear_of_start_m=0.4)
-        task = Task(task.seed, room, task.start, task.goal)
+        task = replace(task, room=room)
     car = CarParams()
     env = RCCarEnv(task.room, car_params=car, use_camera=False, max_steps=10_000)
     agent = make_agent("mppi", "bicycle", env, car, seed=index)
