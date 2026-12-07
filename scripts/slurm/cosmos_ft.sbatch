@@ -28,6 +28,10 @@ export WAN_VAE_PATH="$FW/examples/checkpoints/wan22_vae/Wan2.2_VAE.pth"
 export IMAGINAIRE_OUTPUT_ROOT="$REPO/outputs/cosmos/ft_runs/iters_${ITERS}_gpus_$GPUS${RUN_TAG:+_$RUN_TAG}"   # RUN_TAG=data_v2 etc.
 # Submitted twice for different GPU types? The first copy to start cancels the other (CANCEL_ON_START=<job id>).
 [ -n "${CANCEL_ON_START:-}" ] && scancel "$CANCEL_ON_START" 2>/dev/null || true
+# Or several copies on different GPU types listed in a file (one job id per line): the first to start cancels the rest.
+if [ -n "${CANCEL_FILE:-}" ] && [ -f "$CANCEL_FILE" ]; then
+  grep -vx "$SLURM_JOB_ID" "$CANCEL_FILE" | xargs -r scancel 2>/dev/null || true
+fi
 nvidia-smi --query-gpu=name,memory.total --format=csv
 cd "$FW"
 PYTHONPATH=. .venv/bin/python -m cosmos_framework.scripts.train \
