@@ -73,12 +73,17 @@ class SimRenderBackend:
         self.cam, self.world_scale = cam, world_scale
         self.state0 = None  # set by CosmosDynamics before each call
         self.t0 = 0.0  # the env time of the first frame (moving obstacles, EXPERIMENTS #17)
+        # BUGS #20: the car may plan in its own odometry frame (start = origin, EXPERIMENTS #11), but this backend
+        # draws the true room. true_state() -> the car's true pose now; each plan's relative motion (the AV actions)
+        # is applied to it. None = state0 is already a true room pose (sim views, map-based runs).
+        self.true_state = None
 
     def set_room(self, room):
         self.camera.set_room(room)
 
     def generate(self, image: np.ndarray, av_actions: np.ndarray, seed: int = 0) -> np.ndarray:
-        first = camera_poses(self.state0, self.cam, self.world_scale)
+        s0 = self.state0 if self.true_state is None else np.asarray(self.true_state(), float)
+        first = camera_poses(s0, self.cam, self.world_scale)
         states = poses_to_states(av_actions_to_poses(av_actions, first), self.cam, self.world_scale)
         room = getattr(self.camera, "room", None)
         if room is None or not hasattr(room, "at"):

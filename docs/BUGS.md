@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 20 | 2026-12-07 | camera-only / imagination | Perfect imagination drew the view from the wrong place when the car plans in its odometry frame | (this commit) |
 | 19 | 2026-12-07 | safety / camera-only | Car never moved in the realistic living room: the probe's front head false-alarmed and the brake held it forever | (this commit) |
 | 18 | 2026-12-06 | Cosmos eval | Speed sweep PSNR inflated by parked windows (frozen = inf) | (this commit) |
 | 17 | 2026-12-06 | planner / camera-only | Camera-only car backed (and turned) into obstacles it couldn't see | (this commit) |
@@ -29,6 +30,22 @@ Add an entry for every fix. Template at the bottom.
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
 
 ---
+
+## 20. Perfect imagination drew the view from the wrong place when the car plans in its odometry frame
+
+**Symptom:** smoke run of the moving-obstacle benchmark (EXPERIMENTS #17), task_100003: the perfect-imagination car
+(`camera_imagine_sim`) drove into the west wall at 2.9 s, with and without the balls, while the no-imagination car
+didn't. In the video the chosen plan's imagined frames show the open room while the real camera faces the wall.
+**Cause:** since EXPERIMENTS #11 the object-seeking car plans in its own odometry frame (its start is the origin).
+`SimRenderBackend` (the oracle that renders the true room) took that state as a true room pose, so it drew every
+imagined future from somewhere else in the room. Cosmos is unaffected (it only uses the current image + each plan's
+relative motion). #9's perfect-imagination numbers are unaffected (the car was given its exact state then); no
+object-mode perfect-imagination results had been reported.
+**Fix:** `SimRenderBackend.true_state`: an oracle hook for the car's true pose; each plan's relative motion is applied
+to it. `camera_only.py` sets it for `camera_imagine_sim`. Default None = the old behavior for callers whose state is
+already a room pose (`distill_teacher.py` sim views).
+**Verification:** task_100003 re-run on the cluster (below, EXPERIMENTS #17).
+**Regression test:** `tests/test_movers.py::test_perfect_imagination_draws_from_the_true_pose_when_the_car_plans_in_its_odometry_frame`.
 
 ## 19. Car never moved in the realistic living room: the probe's front head false-alarmed and the brake held it forever
 

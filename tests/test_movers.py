@@ -77,3 +77,24 @@ def test_crossing_movers_cross_the_route_in_free_space():
             pts = np.linspace(m.a, m.b, 20)
             static = Room(task.name, task.size, task.walls, task.objects)
             assert (static.sdf(pts) > m.radius).all()  # the track runs through free space
+
+
+def test_perfect_imagination_draws_from_the_true_pose_when_the_car_plans_in_its_odometry_frame():
+    """BUGS #20: the object-seeking car's state is in its own start frame; the oracle renderer drew the true room from
+    those coordinates and imagined the view from the wrong place (task_100003: drove into the west wall at 2.9 s)."""
+    from sandbox.env.camera import Camera
+    from sandbox.env.room import load_room
+
+    room = load_room("living_room")
+    true = np.array([room.start[0], room.start[1], room.start[2], 0.3, 0.0])
+    est = np.array([0.0, 0.0, 0.0, 0.3, 0.0])  # the same pose in the car's odometry frame
+    first = Camera(room, COSMOS_CAMERA).render(CarState.from_array(true))
+    fwd = np.tile([0.05, 0, 0, 1, 0, 0, 0, 1, 0], (20, 1)).astype(float)  # creep forward
+    ref = SimRenderBackend(room, COSMOS_CAMERA)
+    ref.state0 = true
+    oracle = SimRenderBackend(room, COSMOS_CAMERA)
+    oracle.state0, oracle.true_state = est, (lambda: true)
+    assert np.array_equal(oracle.generate(first, fwd), ref.generate(first, fwd))
+    naive = SimRenderBackend(room, COSMOS_CAMERA)
+    naive.state0 = est
+    assert not np.array_equal(naive.generate(first, fwd), ref.generate(first, fwd))  # the old behavior: wrong view

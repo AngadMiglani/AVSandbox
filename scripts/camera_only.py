@@ -193,6 +193,7 @@ def _build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng):
         model = ReactiveProbeDynamics(probe, car)
     elif cond == "camera_imagine_sim":
         sim = SimRenderBackend(env.room, COSMOS_CAMERA)
+        sim.true_state = lambda: env.car.state.to_array()  # an oracle; the car itself plans in its odometry frame
         if type(env.camera).__name__ == "PrerenderedCamera":
             sim.camera = env.camera  # realistic room: perfect imagination = the prerendered frames of the future poses
         model = CosmosDynamics(sim, probe=probe, seed=args.seed, clearance_mode=args.clearance, car=car,
