@@ -22,6 +22,6 @@ for t in "v4m $OC/clips_movers_heldout" "v4m_realistic $OC/clips_realistic_heldo
   set -- $t
   sbatch --parsable --dependency=afterok:$EX --gres=gpu:a5000:1 --cpus-per-task=8 --mem=64G -t 2:00:00 -p compsci-gpu \
     --job-name=rc-mv-eval-$1 --output=slurm-%x-%j.out \
-    --wrap "ARGS=\"--clip-dir $2 --clips 40 --model $V4 --out $OC/eval_movers/$1\" bash scripts/slurm/cosmos_zero_shot.sbatch"
+    --wrap "ARGS=\"--clip-dir $2 --clips 40 --save-pred --model $V4 --out $OC/eval_movers/$1\" bash scripts/slurm/cosmos_zero_shot.sbatch"
 done
 echo "export: $EX"

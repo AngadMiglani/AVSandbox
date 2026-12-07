@@ -61,6 +61,8 @@ def main():
     ap.add_argument("--world-scale", type=float, default=10.0)
     ap.add_argument("--steps", type=int, default=30, help="diffusion steps")
     ap.add_argument("--out", default="outputs/cosmos/zero_shot")
+    ap.add_argument("--save-pred", action="store_true",
+                    help="also save the predicted frames (<out>/pred_<seed>.npz) for scripts/ball_eval.py")
     args = ap.parse_args()
 
     out = Path(args.out)
@@ -93,6 +95,8 @@ def main():
         gen_s = getattr(backend, "last_seconds", 0.0)
         rows.append(dict(clip=clip.seed, room=clip.room, gen_seconds=gen_s, frames=per_frame))
         side_by_side_gif(real, pred, out / f"clip_{clip.seed}.gif", f"{clip.room} #{clip.seed}")
+        if args.save_pred:
+            np.savez_compressed(out / f"pred_{clip.seed}.npz", pred=pred)
         at = {s: per_frame[int(s * AV_FPS) - 1] for s in (1, 3, 6) if int(s * AV_FPS) <= len(per_frame)}
         print(f"clip {clip.seed} ({clip.room:13s}) gen {gen_s:5.1f}s  coarse PSNR model/frozen  "
               + "  ".join(f"{s}s {v['psnr_small']:5.1f}/{v['frozen_small']:5.1f}" for s, v in at.items()))

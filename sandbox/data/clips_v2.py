@@ -293,6 +293,23 @@ def make_clip_v2(index: int, source: str, seconds: float = 6.0, base_seed: int =
                 np.array(sorted(set(run.contacts)), int))
 
 
+def episode_room(index: int, source: str, base_seed: int = BASE_SEED, movers: int = 0, seconds: float = 6.0) -> Room:
+    """The room clip `index` was made in, moving balls included (rebuilt deterministically; scripts/ball_eval.py)."""
+    seed = base_seed + index
+    if source == "expert":
+        from sandbox.data.clips import clip_task
+
+        task = clip_task(seed)
+        if not movers:
+            return task.room
+        from sandbox.env.movers import add_crossing_movers
+
+        return add_crossing_movers(task.room, np.random.default_rng([seed, 17]), task.start[:2],
+                                   task.room.goal_point(task.goal), n=movers, keep_clear_of_start_m=0.4)
+    car = CarParams()
+    return _pick_episode(seed, source, car, int(round(seconds / car.dt)), movers)[1].env.room
+
+
 def _pick_episode(seed: int, source: str, car: CarParams, n: int, movers: int = 0):
     """(room, run, rng) for clip `seed`; deterministic. Some rooms have no suitable start for a source (e.g. no
     object to near-miss): then another room is drawn."""
