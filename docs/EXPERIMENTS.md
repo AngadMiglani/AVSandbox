@@ -209,6 +209,19 @@ Takeaway: yes, Cosmos has to be fine-tuned on realistic rooms. v3 is the only mo
 +4.2 dB at 1 s and +3.2 dB at 6 s (full res), in rooms it never saw. The cartoon-only v2 is *worse* than zero-shot
 here (it learned the flat-color look), and zero-shot only matches the frozen frame.
 
+**Re-drive with the realistic probe (2026-12-07), no imagination, same task** (`room_drive.sbatch`, `PROBE=
+models/probe_real.pt`; videos in `outputs/drives_v3/` on the cluster):
+- `living_reactive`: timeout, never left the start pose, 2,384 safety stops: the probe's front head false-alarmed and
+  the brake held the parked car forever (BUGS #19).
+- `living_reactive_confirm` (`--brake-confirm-rays 0.2`): drives off at once, finds the sofa, **COLLIDED at 37.5 s**
+  (55 safety stops), 1.71 m from the sofa. It hit the low storage shelf (0.5 m tall, `storage_cell_shelf`, 1 m in
+  front of the sofa) that sits between the start and the sofa: OWLv2's "sofa" box includes the shelf, so the
+  floor-contact estimate puts the goal on the shelf, and the car drives in under the shelf's top board toward it.
+  So this task can't be solved by any condition until the goal is placed better (the sofa's base is hidden behind
+  the shelf from the start; its left half is reachable around the shelf). Open: occlusion-aware goal ranging, and
+  more start/goal tasks per held-out room once the 10 cm grids finish (living room 18.3k / 30.4k frames, bedroom
+  6.4k / 26.6k).
+
 ---
 
 ## 12. Dataset v2: fine-tuning clips that include crashes, near-misses, recovery and looking around
