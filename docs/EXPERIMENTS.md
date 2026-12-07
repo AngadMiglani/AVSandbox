@@ -54,6 +54,14 @@ where no ground truth exists (a real car). Both students trail Cosmos itself (0.
 size / 1,000 training views, not the teacher. ~30,000x faster than Cosmos. Next: more teacher data (cheap now), the
 student driving closed-loop (`DistilledDynamics`), and a realistic-room teacher (v3).
 
+**Student driving (2026-12-06, laptop, `camera_only.py --conditions camera_distilled --goal object --seconds 120`,
+student taught by Cosmos v2): 3/6, 0 crashes** (doorway 20.4 s, corridor 39.4 s, living_room 19.3 s; corner,
+dead_end, hallway timeouts), ~20-130 s of laptop time per drive vs ~1 h of A5000 time for Cosmos. Same sandbox rooms:
+no imagination 5/6 (0 crashes), Cosmos v1 / v2 5/6 (1 crash each, hallway). The student is weaker than its teacher,
+as its crash-detection accuracy predicted (0.82 vs 0.90); more teacher data is the cheap fix.
+Realistic-room student (Cosmos v3 teacher on start views rendered in the 10 training rooms, `--views-root ...
+--keep-imagined`, re-read with the realistic probe via `scripts/distill_relabel.py`): in progress.
+
 ---
 
 ## 14. Faster Cosmos imagination: fewer denoising steps, batched candidates, faster GPU
