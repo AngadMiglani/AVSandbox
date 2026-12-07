@@ -6,6 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 18 | 2026-12-07 | Probe format: does a denser probe help, or a wider view / memory? | `scripts/probe_ceiling.py` | rays don't matter (71% at 9-65 rays); 90 -> 360 deg view: 71 -> 100% |
 | 17 | 2026-12-07 | Moving obstacles: does imagining the future help when things move? (200-task benchmark) | `camera_only.py --movers N`, `sandbox/env/movers.py`, `slurm/movers_bench.sbatch` | static: no gain (42 vs 42%); balls: 16 -> 18% (n.s.); no own map 21 -> 26% (p = 0.008 vs default) |
 | 16 | 2026-12-06 | Stronger statistics (seeded benchmark, CIs, paired tests) + less weight on the current frame | `camera_only.py --tasks --now-horizon`, `compare_runs.py`, `train_student.py --blind --max-starts` | blind student much worse on rays (0.45 vs 0.29 m); Cosmos-taught ~ truth-taught at every data size |
 | 15 | 2026-12-06 | Distill Cosmos into a small fast future-obstacle predictor (and OWLv2 into a small detector) | `distill_teacher.py`, `train_student.py`, `dynamics/distilled.py` | Cosmos-taught student = truth-taught (0.82 vs 0.82 crash accuracy); 3.5 ms / 64 plans |
@@ -19,6 +20,33 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 | 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | measured: 52% -> 76%, timeouts 28% -> 4% |
 | 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | measured: 52% -> 64%, doorway 9 -> 20 of 31 |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
+
+---
+
+## 18. Probe format: more rays, or a wider view / memory?
+
+**Proposed by:** the user (2026-12-07): "What about the probe, we need to make that better", for an RC car that has to
+work in dynamic settings (pick-up, delivery).
+**Question:** even exact 9-ray readings caught only 71% of crashes in the realistic rooms (EXPERIMENTS #15). Is the
+format too coarse (more rays), or are the misses outside the camera's 90 deg view?
+**Run:** `scripts/probe_ceiling.py --data outputs/distill/teacher_v3 --views-root <blender v3> --starts 150`: the
+realistic teacher plans (150 start views x 12 plans, 26% truly crash) replayed with exact readings cast from the
+floor plan at the current pose and every future frame, checked like the planner does.
+**Result (job 14133273):** crash recall with exact readings
+
+| view | 9 rays | 17 | 33 | 65 |
+|---|---|---|---|---|
+| 90 deg (the camera) | 0.71 | 0.71 | 0.71 | 0.71 |
+| 180 deg | 0.77 | 0.77 | 0.77 | 0.77 |
+| 360 deg | 1.00 | 1.00 | 1.00 | 1.00 |
+
+False alarms 0.02-0.05. **The number of rays doesn't matter; the field of view does.** The missing 29% are plans that
+hit something the forward camera never sees (backing up, the rear or side swinging into it). A denser probe can't
+fix that; memory of what was seen (the car's own map, BUGS #17) or more cameras can.
+**Decision (the user, 2026-12-07):** focus on the main bet (Cosmos for dynamic scenes; one chain: v4m fine-tune on
+ball clips -> video eval -> distill -> 200-task benchmark), and keep the probe + map line: the map covers what the
+camera can't see, but must not remember moving things as walls (#17: map off lifted success 16 -> 21%). Dropped:
+probe v2 (denser / backbone), the push-object task, more Blender drives.
 
 ---
 
