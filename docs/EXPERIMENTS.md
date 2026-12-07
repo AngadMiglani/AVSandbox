@@ -6,6 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 19 | 2026-12-07 | Map that forgets moving things (keeps walls it can't see, drops balls) | `camera_only.py --forget-moving S`, `OccupancyGrid(dynamic_ttl_s)` | running (200 tasks) |
 | 18 | 2026-12-07 | Probe format: does a denser probe help, or a wider view / memory? | `scripts/probe_ceiling.py` | rays don't matter (71% at 9-65 rays); 90 -> 360 deg view: 71 -> 100% |
 | 17 | 2026-12-07 | Moving obstacles: does imagining the future help when things move? (200-task benchmark) | `camera_only.py --movers N`, `sandbox/env/movers.py`, `slurm/movers_bench.sbatch` | static: no gain (42 vs 42%); balls: 16 -> 18% (n.s.); no own map 21 -> 26% (p = 0.008 vs default) |
 | 16 | 2026-12-06 | Stronger statistics (seeded benchmark, CIs, paired tests) + less weight on the current frame | `camera_only.py --tasks --now-horizon`, `compare_runs.py`, `train_student.py --blind --max-starts` | blind student much worse on rays (0.45 vs 0.29 m); Cosmos-taught ~ truth-taught at every data size |
@@ -20,6 +21,25 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 | 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | measured: 52% -> 76%, timeouts 28% -> 4% |
 | 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | measured: 52% -> 64%, doorway 9 -> 20 of 31 |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
+
+---
+
+## 19. A map that forgets moving things
+
+**Proposed by:** the user (2026-12-07): keep "the probe stuff, i like that with the map". #18: a third of the crashes
+are out of the camera's view, which only memory (the car's own map) can cover; #17: but that map remembers a rolling
+ball as a wall where it once was (map off: success 16 -> 21% with balls, timeouts 60 -> 36).
+**Change (option, default off):** `OccupancyGrid(dynamic_ttl_s=S)` / `camera_only.py --forget-moving S`: an obstacle
+seen on floor that was *confidently* empty (seen empty several times, log-odds <= -1.1) within the last 3 s is a moving
+thing; it goes in a short-lived layer that counts as occupied until S s after it was last seen, or until that floor
+is seen empty again. Obstacles on floor never seen empty (walls, furniture) stay permanent, so memory behind the car
+still works. Cells hit in a view can't be cleared by other rays of the same view (neighboring rays pass through
+them to the wall behind).
+**Test:** `tests/test_explore.py::test_map_forgets_a_ball_that_rolled_over_empty_floor_but_keeps_walls`.
+**Run:** `movers_bench.sbatch` RUN=movers/reactive_forget, movers/imagine_forget, static/reactive_forget (`--forget-moving
+1.0`, 200 tasks; queued to start after the Cosmos v4m fine-tune starts). Compare with #17's reactive / imagine
+(map on) and *_nomap (map off); the static control checks that static memory isn't lost.
+**Result:** pending.
 
 ---
 

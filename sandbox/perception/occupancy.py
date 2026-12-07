@@ -16,12 +16,22 @@ L_FREE, L_OCC, L_MIN, L_MAX = -0.4, 0.9, -2.0, 3.0
 
 
 class OccupancyGrid:
-    def __init__(self, size_m: float = 24.0, res: float = 0.1):
+    def __init__(self, size_m: float = 24.0, res: float = 0.1, dynamic_ttl_s: float | None = None,
+                 free_memory_s: float = 3.0, confident_free: float = -1.1):
+        """dynamic_ttl_s (EXPERIMENTS #19): an obstacle seen on floor that was confidently free (log-odds <=
+        confident_free, i.e. seen empty several times) within the last free_memory_s is a moving thing: it goes in a
+        short-lived layer that expires dynamic_ttl_s after it was last seen, instead of the permanent map (which
+        would remember a rolling ball as a wall where it once was). Obstacles on floor never seen empty stay
+        permanent, so walls and furniture behind the car are still remembered. None = everything permanent."""
         self.res = res
         self.n = int(round(size_m / res))
         self.origin = -size_m / 2  # the start frame's (0, 0) is the grid center
         self.logodds = np.zeros((self.n, self.n))
         self.seen = np.zeros((self.n, self.n), bool)
+        self.dynamic_ttl_s, self.free_memory_s, self.confident_free = dynamic_ttl_s, free_memory_s, confident_free
+        self.t = 0.0
+        self.last_free = np.full((self.n, self.n), -np.inf)  # when each cell was last seen empty
+        self.dyn_until = np.full((self.n, self.n), -np.inf)  # moving-obstacle layer: occupied until this time
 
     # ------------------------------------------------------------------ geometry
     def cell(self, xy) -> np.ndarray:
@@ -31,22 +41,34 @@ class OccupancyGrid:
         return self.origin + (np.asarray(ij, float) + 0.5) * self.res
 
     @property
+    def dynamic(self) -> np.ndarray:
+        """Cells a moving obstacle occupies right now (empty unless dynamic_ttl_s is set)."""
+        return self.dyn_until > self.t
+
+    @property
     def occupied(self) -> np.ndarray:
-        return self.logodds > 0.6
+        return (self.logodds > 0.6) | self.dynamic
 
     @property
     def free(self) -> np.ndarray:
-        return self.seen & (self.logodds < -0.3)
+        return self.seen & (self.logodds < -0.3) & ~self.dynamic
 
     @property
     def unknown(self) -> np.ndarray:
         return ~self.seen
 
     # ------------------------------------------------------------------ updates
-    def integrate_rays(self, origin, angles, ranges, hits, max_range: float):
-        """origin (2,), angles/ranges/hits (R,): free along each ray, occupied at hits. Ranges are clipped."""
+    def integrate_rays(self, origin, angles, ranges, hits, max_range: float, t: float | None = None):
+        """origin (2,), angles/ranges/hits (R,): free along each ray, occupied at hits. Ranges are clipped.
+        t: the time of this view (needed for the moving-obstacle layer)."""
         origin = np.asarray(origin, float)
+        if t is not None:
+            self.t = float(t)
+        moving = self.dynamic_ttl_s is not None
+        if moving:  # judged against the map *before* this view
+            recently_free = (self.t - self.last_free <= self.free_memory_s) & (self.logodds <= self.confident_free)
         add = np.zeros_like(self.logodds)
+        hit_now = np.zeros_like(self.seen)  # cells hit in this view: other rays passing through can't clear them
         for a, r, hit in zip(angles, np.minimum(ranges, max_range), hits):
             d = np.array([np.cos(a), np.sin(a)])
             ts = np.arange(0.0, max(r - self.res, 0.0), self.res / 2)
@@ -56,14 +78,22 @@ class OccupancyGrid:
             if hit:
                 hij = self.cell(origin + r * d)
                 free[hij[0], hij[1]] = False
-                add[hij[0], hij[1]] = L_OCC
+                hit_now[hij[0], hij[1]] = True
                 self.seen[hij[0], hij[1]] = True
-            add = np.where(free & (add <= 0), L_FREE, add)
+                if moving and recently_free[hij[0], hij[1]]:
+                    self.dyn_until[hij[0], hij[1]] = self.t + self.dynamic_ttl_s  # a moving thing: short-lived
+                else:
+                    add[hij[0], hij[1]] = L_OCC
+            add = np.where(free & (add <= 0) & ~hit_now, L_FREE, add)
             self.seen |= free
+            if moving:
+                clear = free & ~hit_now
+                self.last_free[clear] = self.t
+                self.dyn_until[clear] = -np.inf  # seen empty again: the moving thing has left
         self.logodds = np.clip(self.logodds + add, L_MIN, L_MAX)
 
     def integrate_wedge(self, origin, heading: float, hfov: float, rays, max_range: float, hit_fraction: float,
-                        fill: int = 4, trust_m: float | None = None):
+                        fill: int = 4, trust_m: float | None = None, t: float | None = None):
         """Probe rays (left to right across the field of view) -> fill the wedge between them (each in-between ray
         takes the shorter of its two neighbors: conservative about free space), hits only at the real rays.
         trust_m: readings are only trusted this far (the probe reports spurious hits near its maximum range);
@@ -84,7 +114,7 @@ class OccupancyGrid:
                     sub_a.append(ang[k] + (ang[k + 1] - ang[k]) * j / (fill + 1))
                     sub_r.append(min(rays[k], rays[k + 1]) - self.res)
                     sub_h.append(False)
-        self.integrate_rays(origin, sub_a, sub_r, sub_h, max_range)
+        self.integrate_rays(origin, sub_a, sub_r, sub_h, max_range, t)
 
     def mark_driven(self, centers, radius: float):
         """Cells under the car's own disc cover: it has been there, so they are known free (incl. behind the camera)."""
@@ -94,6 +124,7 @@ class OccupancyGrid:
             near = np.linalg.norm(self.center(np.stack([ii, jj], -1)) - c, axis=-1) <= radius
             self.seen[ii[near], jj[near]] = True
             self.logodds[ii[near], jj[near]] = np.minimum(self.logodds[ii[near], jj[near]], L_MIN)
+            self.last_free[ii[near], jj[near]] = self.t
 
     def clearance_fields(self) -> tuple[np.ndarray, np.ndarray]:
         """Distance (m) from each cell to the nearest known obstacle, and to the nearest unseen cell (for reversing,

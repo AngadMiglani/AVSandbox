@@ -193,3 +193,28 @@ def test_turning_never_sweeps_the_body_through_unseen_space():
         c = OwnMapClearance(ReactiveProbeDynamics(FakeProbe(), agent.car), agent).predict(obs, acts).extras["clearance"]
         assert c[0].min() > 0.02  # straight ahead, into what the camera saw: fine either way
         assert (c[1].min() > 0.02) == hard_right_ok
+
+
+def test_map_forgets_a_ball_that_rolled_over_empty_floor_but_keeps_walls():
+    """EXPERIMENTS #19: the car's map remembered each ball as a wall where it last saw it (#17: map off lifted
+    success 16 -> 21%). An obstacle on floor confidently seen empty moments ago is a moving thing: short-lived.
+    An obstacle on floor never seen empty (a wall, furniture) stays, so memory behind the car still works."""
+    from sandbox.perception.occupancy import OccupancyGrid
+
+    def look(grid, t, ranges):  # 9 rays straight ahead from the origin, 30 deg wide
+        ang = np.radians(np.linspace(15, -15, 9))
+        r = np.asarray(ranges, float)
+        grid.integrate_rays(np.zeros(2), ang, r, r < 2.9, 3.0, t=t)
+
+    for ttl, ball_kept_later in [(1.0, False), (None, True)]:
+        g = OccupancyGrid(8.0, dynamic_ttl_s=ttl)
+        for k in range(5):  # floor ahead empty up to a wall at 2 m, seen several times
+            look(g, 0.1 * k, [2.0] * 9)
+        wall, ball = g.cell([2.0, 0.0]), g.cell([1.0, 0.0])
+        assert g.occupied[tuple(wall)] and g.free[tuple(ball)]
+        for k in range(4):  # a ball rolls into the middle ray at 1 m and is seen there for a few frames
+            look(g, 0.6 + 0.1 * k, [2.0] * 4 + [1.0] + [2.0] * 4)
+        assert g.occupied[tuple(ball)]  # it counts as an obstacle while it is there
+        g.t = 5.0  # long after (out of view meanwhile)
+        assert g.occupied[tuple(ball)] == ball_kept_later
+        assert g.occupied[tuple(wall)]  # the wall is remembered either way

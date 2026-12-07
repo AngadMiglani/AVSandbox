@@ -31,5 +31,8 @@ run movers imagine         camera_imagine_sim "--movers 2"
 run movers imagine_now05   camera_imagine_sim "--movers 2 --now-horizon 0.5"
 run movers reactive_nomap  camera_reactive    "--movers 2 --own-map off"   # no memory of seen obstacles: a ball
 run movers imagine_nomap   camera_imagine_sim "--movers 2 --own-map off"   # isn't remembered as a wall where it was
+run movers reactive_forget camera_reactive    "--movers 2 --forget-moving 1.0"   # EXPERIMENTS #19: the map
+run movers imagine_forget  camera_imagine_sim "--movers 2 --forget-moving 1.0"   # forgets moving things
+run static reactive_forget camera_reactive    "--forget-moving 1.0"              # ...without losing static memory
 run static reactive        camera_reactive    ""
 run static imagine_now05   camera_imagine_sim "--now-horizon 0.5"

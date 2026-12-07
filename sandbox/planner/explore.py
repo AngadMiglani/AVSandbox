@@ -45,6 +45,9 @@ class ExploreConfig:
     # where the car's centerline must stay in seen-or-driven space: "reverse" (only when backing up) or "always" (also
     # forward turns, so the body never sweeps through space the camera hasn't looked at; hallway side-swipe, BUGS #17)
     blind_check: str = "always"
+    # EXPERIMENTS #19: obstacles that appear on floor recently seen empty are moving things; the map keeps them only
+    # this many seconds after last seeing them (OccupancyGrid.dynamic_ttl_s). None = remember everything (the original).
+    forget_moving_s: float | None = None
 
 
 class ObjectSeekingAgent:
@@ -71,7 +74,7 @@ class ObjectSeekingAgent:
     def reset(self):
         self.inner.reset()
         self.odom = DeadReckoning(self.car)
-        self.grid = OccupancyGrid(self.grid_size_m)
+        self.grid = OccupancyGrid(self.grid_size_m, dynamic_ttl_s=self.cfg.forget_moving_s)
         self.sensors._prev_heading = None
         self.mode, self.object_xy, self.n_seen = "explore", None, 0
         self.frontier, self.frontier_t0, self.frontier_best = None, 0.0, np.inf
@@ -100,7 +103,7 @@ class ObjectSeekingAgent:
         rays = self.probe.outputs(np.asarray(obs.image)[None, None])[0, 0, :N_RAYS]
         origin = s[:2] + self.cam.mount_forward * np.array([np.cos(s[2]), np.sin(s[2])])
         self.grid.integrate_wedge(origin, s[2], np.radians(self.cam.hfov_deg), rays, RAY_RANGE, HIT_FRACTION,
-                                  trust_m=self.cfg.trust_m)
+                                  trust_m=self.cfg.trust_m, t=self.t)
         self.track.append(s[:2].copy())
         from sandbox.env.car import car_discs
 

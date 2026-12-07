@@ -172,7 +172,7 @@ def build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng, dete
         from sandbox.planner.explore import ExploreConfig
 
         cfg = ExploreConfig(own_map_collisions=args.own_map != "off", blind_check=args.own_map
-                            if args.own_map != "off" else "reverse")
+                            if args.own_map != "off" else "reverse", forget_moving_s=args.forget_moving)
         return ObjectSeekingAgent(agent, probe, detector, query or args.query, car, COSMOS_CAMERA,
                                   sensors=WheelGyroSensors(car, seed=args.seed), config=cfg)
     return agent
@@ -232,6 +232,9 @@ def main():
     ap.add_argument("--brake-confirm-rays", type=float, default=None,
                     help="safety brake fires only if the probe's rays also put an obstacle within this many m of the "
                          "car's front (BUGS #19; 0.2 for realistic rooms). Default: the front-clearance head alone")
+    ap.add_argument("--forget-moving", type=float, default=None,
+                    help="own map: obstacles that appear on floor recently seen empty are moving things, kept only this "
+                         "many s after last seen (EXPERIMENTS #19). Default: remember everything as walls")
     ap.add_argument("--movers", type=int, default=0,
                     help="benchmark tasks: add N balls rolling back and forth across the route (EXPERIMENTS #17). "
                          "Default 0 = static rooms")
