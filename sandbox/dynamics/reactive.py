@@ -47,6 +47,21 @@ def disc_clearance(states: np.ndarray, points: np.ndarray, car: CarParams) -> np
     return np.clip(d.min(axis=-1), CLEAR_MIN, CLEAR_MAX)
 
 
+def plan_clearance(path_frames: np.ndarray, now_pts: np.ndarray, future_pts: np.ndarray, car: CarParams,
+                   frame_times: np.ndarray | None = None, now_horizon_s: float | None = None) -> np.ndarray:
+    """(F,) clearance along one plan. future_pts: obstacle points from the imagined frames (all frames).
+    now_pts: points seen in the current frame; with now_horizon_s they only count for the plan's first now_horizon_s
+    seconds (EXPERIMENTS #16: the present goes stale as the car moves, so imagination decides the rest).
+    None = they count for the whole plan (the original behavior)."""
+    from sandbox.probe import CLEAR_MAX
+
+    c = disc_clearance(path_frames, future_pts, car) if len(future_pts) else np.full(len(path_frames), CLEAR_MAX)
+    c_now = disc_clearance(path_frames, now_pts, car)
+    if now_horizon_s is not None and frame_times is not None:
+        c_now = np.where(frame_times <= now_horizon_s, c_now, CLEAR_MAX)
+    return np.minimum(c, c_now)
+
+
 def current_points(probe, obs: Observation, cam: CameraParams) -> np.ndarray:
     from sandbox.probe import N_RAYS
 

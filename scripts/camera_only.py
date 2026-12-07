@@ -133,6 +133,30 @@ def realistic_room(room_dir: str, grid: str = "grid"):
     return room, g, PrerenderedCamera(d / grid)
 
 
+TASK_SEED = 100_000  # benchmark tasks (EXPERIMENTS #16): disjoint from every clip / teacher seed range
+
+
+def object_task_room(seed: int, car: CarParams | None = None) -> Room:
+    """Seeded benchmark task: a freshly generated random room, the red backpack at a random reachable spot >= 2 m from
+    the start, and no other red object (so the detector has one answer)."""
+    from sandbox.env.room import random_room, sample_start_goal
+
+    car = car or CarParams()
+    rng = np.random.default_rng(seed)
+    for _ in range(20):
+        room = random_room(rng, car)
+        ss = sample_start_goal(room, rng, car, min_dist=2.0)
+        if ss is not None:
+            break
+    for o in room.objects:
+        if o.color == "red":
+            o.color = "orange"
+    task = Room(f"task_{seed}", room.size, room.walls,
+                room.objects + [Circle(TARGET, tuple(ss[1]), 0.16, "red", 0.35)], tuple(ss[0]), None, room.wall_height)
+    task.goal = Goal(TARGET, relation="near", tolerance_m=0.3)
+    return task
+
+
 def make_detector(kind: str):
     from sandbox.perception.detector import ColorDetector, OwlDetector
 
@@ -170,14 +194,15 @@ def _build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng):
         sim = SimRenderBackend(env.room, COSMOS_CAMERA)
         if type(env.camera).__name__ == "PrerenderedCamera":
             sim.camera = env.camera  # realistic room: perfect imagination = the prerendered frames of the future poses
-        model = CosmosDynamics(sim, probe=probe, seed=args.seed, clearance_mode=args.clearance, car=car)
+        model = CosmosDynamics(sim, probe=probe, seed=args.seed, clearance_mode=args.clearance, car=car,
+                               now_horizon_s=args.now_horizon)
     elif cond == "camera_cosmos":
         model = CosmosDynamics(DiffusersBackend(args.cosmos_model, steps=args.cosmos_steps), probe=probe, seed=args.seed,
-                               clearance_mode=args.clearance, car=car)
+                               clearance_mode=args.clearance, car=car, now_horizon_s=args.now_horizon)
     elif cond == "camera_distilled":  # EXPERIMENTS #15: Cosmos's small student, no video drawn
         from sandbox.dynamics.distilled import DistilledDynamics
 
-        model = DistilledDynamics(args.student, car=car, probe=probe)
+        model = DistilledDynamics(args.student, car=car, probe=probe, now_horizon_s=args.now_horizon)
     else:
         raise ValueError(cond)
     prefilter = ReactiveProbeDynamics(probe, car) if args.imagine_top_k else None  # bicycle path + rays seen now
@@ -187,7 +212,8 @@ def _build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--conditions", nargs="+", default=CONDITIONS[:4], choices=CONDITIONS)
-    ap.add_argument("--rooms", nargs="+", default=list_rooms())
+    ap.add_argument("--rooms", nargs="+", default=list_rooms(),
+                    help="config rooms, or task_<seed> for a benchmark task (see --tasks)")
     ap.add_argument("--grid", default="grid", help="--room-dir: which prerendered grid folder (grid, grid20, ...)")
     ap.add_argument("--room-dir", nargs="+", default=None,
                     help="held-out realistic rooms (EXPERIMENTS #13): <dir> with camera/floorplan.npz, goal.json and "
@@ -198,6 +224,12 @@ def main():
     ap.add_argument("--replan-every", type=int, default=10)
     ap.add_argument("--probe", default="models/probe.pt")
     ap.add_argument("--cosmos-model", default="nvidia/Cosmos3-Edge")
+    ap.add_argument("--now-horizon", type=float, default=None,
+                    help="imagination conditions: obstacles seen in the CURRENT frame only count for the plan's first N s; "
+                         "imagination decides the rest (EXPERIMENTS #16). Default: the whole plan")
+    ap.add_argument("--tasks", type=int, default=0,
+                    help="seeded benchmark: N random rooms with the red backpack (overrides --rooms; implies --goal object)")
+    ap.add_argument("--task-seed", type=int, default=TASK_SEED)
     ap.add_argument("--student", default="models/student_v2_teacher.pt",
                     help="camera_distilled: the distilled student checkpoint (EXPERIMENTS #15)")
     ap.add_argument("--cosmos-steps", type=int, default=30,
@@ -221,6 +253,9 @@ def main():
                     help="save <out>/<condition>_<room>.mp4: map (display only) + camera + dream view, real time")
     ap.add_argument("--out", default="outputs/camera_only")
     args = ap.parse_args()
+    if args.tasks:
+        args.goal = "object"
+        args.rooms = [f"task_{args.task_seed + i}" for i in range(args.tasks)]
 
     import torch
 
@@ -240,6 +275,8 @@ def main():
             if args.room_dir:
                 spec, ginfo, cam = realistic_room(room, args.grid)
                 query, room = ginfo["query"], Path(room).name
+            elif room.startswith("task_"):
+                spec = object_task_room(int(room.split("_")[1]), car)
             else:
                 spec = object_goal_room(room) if args.goal == "object" else room
             env = RCCarEnv(spec, car_params=car, camera_params=COSMOS_CAMERA, max_steps=int(args.seconds / car.dt))

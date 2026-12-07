@@ -170,3 +170,51 @@ def test_imagine_top_k_sends_only_k_candidates_to_the_slow_model():
     MPCPlanner(slow, sc, MPCConfig(method="random", sampler=SamplerConfig(n_candidates=12, horizon=20)),
                np.random.default_rng(0)).plan(obs_at(), Goal([3.0, 0.0]))
     assert slow.sizes == [12]  # default: every candidate is imagined
+
+
+def test_current_frame_points_can_be_limited_to_the_near_future():
+    # EXPERIMENTS #16: with now_horizon_s, what the car sees now only decides the first part of the plan
+    from sandbox.dynamics.reactive import plan_clearance
+
+    car = CarParams()
+    path = np.zeros((20, 5))
+    path[:, 0] = np.linspace(0.05, 2.0, 20)  # driving straight 2 m
+    times = np.arange(1, 21) * 0.1
+    wall_far = np.array([[2.3, 0.0]])  # seen now, reached only at the end of the plan
+    nothing = np.empty((0, 2))
+    full = plan_clearance(path, wall_far, nothing, car, times, None)
+    short = plan_clearance(path, wall_far, nothing, car, times, 0.5)
+    assert full.min() < 0.02  # original: the current frame decides the whole plan
+    assert short.min() == CLEAR_MAX  # limited: beyond 0.5 s only imagination counts
+    imagined = plan_clearance(path, wall_far, wall_far, car, times, 0.5)
+    assert imagined.min() < 0.02  # if the imagined frames also show the wall, it still counts
+
+
+def test_benchmark_statistics():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("cr", Path(__file__).resolve().parents[1] / "scripts/compare_runs.py")
+    cr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cr)
+    lo, hi = cr.wilson(25, 50)
+    assert lo == pytest.approx(0.366, abs=0.002) and hi == pytest.approx(0.634, abs=0.002)
+    assert cr.mcnemar_exact(0, 0) == 1.0
+    assert cr.mcnemar_exact(10, 0) == pytest.approx(2 / 2**10)
+    assert cr.mcnemar_exact(6, 4) == pytest.approx(0.754, abs=0.001)
+
+
+def test_benchmark_tasks_have_one_red_target_and_a_valid_start():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("co", Path(__file__).resolve().parents[1] / "scripts/camera_only.py")
+    co = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(co)
+    car = CarParams()
+    for seed in (100_000, 100_007):
+        room = co.object_task_room(seed, car)
+        reds = [o.name for o in room.objects if o.color == "red"]
+        assert reds == ["red_backpack"] and room.goal.target == "red_backpack"
+        assert not room.collides(np.array([*room.start, 0.0, 0.0]), car)
+        assert co.object_task_room(seed, car).start == room.start  # reproducible

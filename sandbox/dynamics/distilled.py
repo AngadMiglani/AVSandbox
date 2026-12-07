@@ -60,7 +60,7 @@ def build_student(frames: int = FRAMES, outputs: int = 10):
 
 class DistilledDynamics:
     def __init__(self, path: str | Path, car: CarParams | None = None, cam: CameraParams | None = None,
-                 device: str = "cpu", probe=None):
+                 device: str = "cpu", probe=None, now_horizon_s: float | None = None):
         """probe: optional clearance probe for the obstacle points seen in the *current* frame (as CosmosDynamics
         with clearance_mode="rays" uses); the student adds the points it predicts along each plan."""
         import torch
@@ -72,7 +72,9 @@ class DistilledDynamics:
         self.net.load_state_dict(ck["state_dict"])
         self.net.eval().to(device)
         self.y_mean, self.y_std = np.asarray(ck["y_mean"]), np.asarray(ck["y_std"])
+        self.blind = bool(ck.get("blind", False))  # control student trained without the plan input
         self.car, self.cam, self.device, self.probe = car or CarParams(), cam or RENDER, device, probe
+        self.now_horizon_s = now_horizon_s  # current-frame points only for this long (EXPERIMENTS #16)
         self.path_model = BicycleDynamics(self.car)
 
     def readings(self, frame: np.ndarray, s0: np.ndarray, path: np.ndarray, steps: np.ndarray) -> np.ndarray:
@@ -83,12 +85,14 @@ class DistilledDynamics:
 
         img = torch.as_tensor(prepare(np.asarray(frame)[None])[0], dtype=torch.float32).permute(2, 0, 1) / 255.0
         poses = torch.as_tensor(relative_poses(s0, path[:, steps]), dtype=torch.float32)
+        if self.blind:
+            poses = torch.zeros_like(poses)
         with torch.no_grad():
             y = self.net(img[None].expand(len(path), -1, -1, -1).to(self.device), poses.to(self.device))
         return y.cpu().numpy() * self.y_std + self.y_mean
 
     def predict(self, obs: Observation, actions: np.ndarray) -> Rollout:
-        from sandbox.dynamics.reactive import current_points, disc_clearance, ray_points
+        from sandbox.dynamics.reactive import current_points, plan_clearance, ray_points
         from sandbox.probe import N_RAYS
 
         if obs.state is None or obs.image is None:
@@ -99,9 +103,10 @@ class DistilledDynamics:
         out = self.readings(obs.image, s0, path, steps)
         now = current_points(self.probe, obs, self.cam) if self.probe is not None else np.empty((0, 2))
         clear = np.empty(out.shape[:2])
+        times = (steps + 1) * self.car.dt
         for n in range(len(path)):
-            pts = [now] + [ray_points(out[n, j, :N_RAYS], path[n, steps[j]], self.cam) for j in range(len(steps))]
-            clear[n] = disc_clearance(path[n, steps], np.concatenate(pts), self.car)
+            fut = [ray_points(out[n, j, :N_RAYS], path[n, steps[j]], self.cam) for j in range(len(steps))]
+            clear[n] = plan_clearance(path[n, steps], now, np.concatenate(fut), self.car, times, self.now_horizon_s)
         return Rollout(states=path, frames=None,
                        extras=dict(clearance=clear, frame_steps=steps, readings=out, front_clearance=out[..., N_RAYS]))
 

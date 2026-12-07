@@ -73,6 +73,11 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--val-frac", type=float, default=0.15)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--max-starts", type=int, default=0,
+                    help="data scaling: train on only this many start views (validation set unchanged)")
+    ap.add_argument("--val-starts", type=int, default=150, help="fixed validation size (same views at any --max-starts)")
+    ap.add_argument("--blind", action="store_true",
+                    help="control: zero the plan input, so the student sees only the current frame (EXPERIMENTS #16)")
     ap.add_argument("--out", default="models/student.pt")
     args = ap.parse_args()
 
@@ -84,11 +89,15 @@ def main():
     S, K = d["actions"].shape[:2]
     P = paths(d, car)  # (S, K, F, 5)
     poses = np.stack([relative_poses(s0, p) for s0, p in zip(d["state0"], P)]).astype(np.float32)  # (S, K, F, 4)
+    if args.blind:
+        poses[:] = 0.0
     Y = d[args.target].astype(np.float32)  # (S, K, F, 10)
     rng = np.random.default_rng(args.seed)
     order = rng.permutation(S)
-    n_val = max(1, int(round(args.val_frac * S)))
+    n_val = args.val_starts or max(1, int(round(args.val_frac * S)))
     val, tr = order[:n_val], order[n_val:]
+    if args.max_starts:
+        tr = tr[: args.max_starts]
     y_mean, y_std = Y[tr].reshape(-1, Y.shape[-1]).mean(0), Y[tr].reshape(-1, Y.shape[-1]).std(0) + 1e-6
 
     imgs = torch.as_tensor(d["frame0"], dtype=torch.float32).permute(0, 3, 1, 2) / 255.0  # (S, 3, 96, 160)
@@ -135,7 +144,7 @@ def main():
     pv = predict(val)
     true = d["collides"][val].astype(bool)
     Pv = P[val]
-    res = dict(target=args.target, data=args.data, starts=int(S), val_starts=int(len(val)))
+    res = dict(target=args.target, data=args.data, starts=int(S), val_starts=int(len(val)), blind=bool(args.blind))
     for name, R in [("student", pv), ("teacher (imagined frames)", d["teacher"][val]), ("exact readings", d["gt"][val])]:
         res[name] = dict(ray_mae_m=float(np.abs(R[..., :N_RAYS] - d["gt"][val][..., :N_RAYS]).mean()),
                          front_mae_m=float(np.abs(R[..., N_RAYS] - d["gt"][val][..., N_RAYS]).mean()),
@@ -152,7 +161,7 @@ def main():
     print(f"speed: {res['ms_per_64_candidates']:.1f} ms for 64 candidates on {dev}")
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(dict(state_dict=net.state_dict(), y_mean=y_mean, y_std=y_std, meta=res), out)
+    torch.save(dict(state_dict=net.state_dict(), y_mean=y_mean, y_std=y_std, meta=res, blind=bool(args.blind)), out)
     out.with_suffix(".json").write_text(json.dumps(res, indent=1, default=float))
     print(f"wrote {out}")
 

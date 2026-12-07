@@ -168,7 +168,7 @@ class CosmosDynamics:
 
     def __init__(self, backend: VideoBackend, path_model=None, world_scale: float = WORLD_SCALE,
                  cam: CameraParams = COSMOS_CAMERA, probe=None, sim_dt: float = 0.05, seed: int = 0,
-                 clearance_mode: str = "probe", car: CarParams | None = None):
+                 clearance_mode: str = "probe", car: CarParams | None = None, now_horizon_s: float | None = None):
         """clearance_mode: how the probe turns frames into extras['clearance'].
         "probe": the probe's front-of-car clearance on each imagined frame (default).
         "rays": the probe's 9 rays on the current frame and on every imagined frame, placed at the camera pose each
@@ -178,6 +178,7 @@ class CosmosDynamics:
         self.backend, self.path_model = backend, path_model or BicycleDynamics(self.car)
         self.world_scale, self.cam, self.probe, self.sim_dt, self.seed = world_scale, cam, probe, sim_dt, seed
         self.clearance_mode = clearance_mode
+        self.now_horizon_s = now_horizon_s  # rays mode: current-frame points only for this long (EXPERIMENTS #16)
 
     def set_room(self, room):
         if hasattr(self.backend, "set_room"):
@@ -206,14 +207,15 @@ class CosmosDynamics:
         return Rollout(states=path, frames=frames, extras=extras)
 
     def _ray_clearance(self, obs: Observation, path: np.ndarray, frames: np.ndarray, extras: dict):
-        from sandbox.dynamics.reactive import current_points, disc_clearance, ray_points
+        from sandbox.dynamics.reactive import current_points, plan_clearance, ray_points
         from sandbox.probe import N_RAYS
 
         out = self.probe.outputs(frames)  # (N, K, N_RAYS + 1)
         steps = extras["frame_steps"]
         now = current_points(self.probe, obs, self.cam)
         clear = np.empty(out.shape[:2])
+        times = (steps + 1) * self.sim_dt
         for n in range(len(path)):
-            seen = [now] + [ray_points(out[n, j, :N_RAYS], path[n, steps[j]], self.cam) for j in range(len(steps))]
-            clear[n] = disc_clearance(path[n, steps], np.concatenate(seen), self.car)
+            fut = [ray_points(out[n, j, :N_RAYS], path[n, steps[j]], self.cam) for j in range(len(steps))]
+            clear[n] = plan_clearance(path[n, steps], now, np.concatenate(fut), self.car, times, self.now_horizon_s)
         return clear, out[..., N_RAYS]

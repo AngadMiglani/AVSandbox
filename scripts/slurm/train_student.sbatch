@@ -12,4 +12,4 @@
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR}"
 .venv/bin/python -u scripts/train_student.py --data "outputs/distill/teacher_${TAG:-v2}" --target "${TARGET:-teacher}" \
-  --epochs "${EPOCHS:-40}" --out "models/student_${TAG:-v2}_${TARGET:-teacher}.pt"
+  --epochs "${EPOCHS:-40}" --out "models/student_${TAG:-v2}_${TARGET:-teacher}${SUFFIX:-}.pt" ${ARGS:-}
