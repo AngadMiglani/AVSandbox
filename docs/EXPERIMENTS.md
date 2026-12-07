@@ -130,6 +130,26 @@ Paired, both without the own map: perfect imagination 29 tasks vs 19 for no imag
   through it and hits it at 10.3 s; perfect imagination sees the ball arriving in its imagined futures, holds back,
   and reaches the backpack at 41.8 s (`outputs/movers_videos/task_100005/` on the cluster).
 
+**Does Cosmos predict where a ball goes? Baselines (2026-12-07; 40 held-out ball clips, seeds 97000+, made like the
+v4m training clips).** Whole-frame PSNR at 1 / 3 / 6 s (frozen 18.0 / 15.1 / 15.2): zero-shot 18.3 / 14.7 / 14.3, v2
+23.9 / 20.7 / 19.3, v3 23.1 / 19.2 / 17.3. But whole frames are dominated by the room and the car's own motion, so
+`scripts/ball_eval.py` scores only the balls: for each predicted frame, the true view and the same view with the balls
+frozen where they started are rendered from the car's true pose; in the ball pixels, is the prediction closer to the
+truth? (motion score: 1 = always puts the ball where it goes, 0 = always leaves it where it was)
+
+| model | 0-1 s | 1-3 s | 3-6 s |
+|---|---|---|---|
+| perfect (real frames) | 1.00 | 1.00 | 1.00 |
+| copy frame 0 (gets nothing right) | 0.34 | 0.42 | 0.52 |
+| zero-shot | 0.26 | 0.47 | 0.56 |
+| v2 | **0.03** | 0.15 | 0.45 |
+| v3 | **0.05** | 0.19 | 0.50 |
+
+(204 / 303 / 414 frames with a visibly moved ball.) **v2 and v3 freeze the ball**: they move the room correctly with the
+car but leave the ball where it started in 95-97% of first-second frames: they learned a static world. Zero-shot is
+no better than copying the first frame. Past ~3 s every model drifts toward 0.5 (the scenes have diverged; noise).
+The bar for v4m (trained on 4,000 clips with rolling balls): clearly above 0.05 at 0-1 s and 0.19 at 1-3 s.
+
 ---
 
 ## 16. Stronger statistics, and less weight on the current frame
