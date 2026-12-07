@@ -72,6 +72,7 @@ class SimRenderBackend:
         self.camera = Camera(room, cam)
         self.cam, self.world_scale = cam, world_scale
         self.state0 = None  # set by CosmosDynamics before each call
+        self.t0 = 0.0  # the env time of the first frame (moving obstacles, EXPERIMENTS #17)
 
     def set_room(self, room):
         self.camera.set_room(room)
@@ -79,7 +80,15 @@ class SimRenderBackend:
     def generate(self, image: np.ndarray, av_actions: np.ndarray, seed: int = 0) -> np.ndarray:
         first = camera_poses(self.state0, self.cam, self.world_scale)
         states = poses_to_states(av_actions_to_poses(av_actions, first), self.cam, self.world_scale)
-        frames = [np.asarray(image)] + [self.camera.render(s) for s in states[1:]]
+        room = getattr(self.camera, "room", None)
+        if room is None or not hasattr(room, "at"):
+            frames = [np.asarray(image)] + [self.camera.render(s) for s in states[1:]]
+            return np.stack(frames)
+        frames = [np.asarray(image)]  # moving obstacles: each future frame shows them where they will be then
+        for k, s in enumerate(states[1:], 1):
+            self.camera.set_room(room.at(self.t0 + k / self.fps))
+            frames.append(self.camera.render(s))
+        self.camera.set_room(room)
         return np.stack(frames)
 
 
@@ -194,6 +203,7 @@ class CosmosDynamics:
         k = av.shape[1]
         if hasattr(self.backend, "state0"):
             self.backend.state0 = s0
+            self.backend.t0 = float(obs.t)
         t0 = time.perf_counter()
         frames = np.stack([self.backend.generate(obs.image, pad_chunk(a), seed=self.seed + i)[1:k + 1]
                            for i, a in enumerate(av)])

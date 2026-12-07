@@ -35,7 +35,7 @@ class TopDownRenderer:
             d.line([tuple(self.to_px((x, 0))), tuple(self.to_px((x, H)))], fill=(220, 220, 225))
         for y in np.arange(0, H + 1e-6, 0.5):
             d.line([tuple(self.to_px((0, y))), tuple(self.to_px((W, y)))], fill=(220, 220, 225))
-        for s in self.room.solids:
+        for s in getattr(self.room, "static_solids", self.room.solids):  # moving obstacles are drawn per frame
             fill = COLORS[s.color]
             outline = (60, 60, 60)
             if isinstance(s, Box):
@@ -50,6 +50,11 @@ class TopDownRenderer:
                paths: list[tuple[np.ndarray, tuple]] | None = None) -> np.ndarray:
         img = self._base.copy()
         d = ImageDraw.Draw(img)
+        for m in getattr(self.room, "movers", []):  # moving obstacles (EXPERIMENTS #17): ball + its track
+            t = self.room.t
+            d.line([tuple(self.to_px(m.a)), tuple(self.to_px(m.b))], fill=(180, 180, 200), width=1)
+            c, r = self.to_px(m.center(t)), max(m.radius * self.s, 2)
+            d.ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r], fill=COLORS[m.color], outline=(60, 60, 60))
         if paths:
             for pts, color in paths:
                 if len(pts) > 1:

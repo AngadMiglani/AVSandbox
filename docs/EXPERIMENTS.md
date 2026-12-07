@@ -6,6 +6,7 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 17 | 2026-12-07 | Moving obstacles: does imagining the future help when things move? (50-task benchmark) | `camera_only.py --movers N`, `sandbox/env/movers.py`, `slurm/movers_bench.sbatch` | running |
 | 16 | 2026-12-06 | Stronger statistics (seeded benchmark, CIs, paired tests) + less weight on the current frame | `camera_only.py --tasks --now-horizon`, `compare_runs.py`, `train_student.py --blind --max-starts` | running |
 | 15 | 2026-12-06 | Distill Cosmos into a small fast future-obstacle predictor (and OWLv2 into a small detector) | `distill_teacher.py`, `train_student.py`, `dynamics/distilled.py` | Cosmos-taught student = truth-taught (0.82 vs 0.82 crash accuracy); 3.5 ms / 64 plans |
 | 14 | 2026-12-06 | Faster Cosmos imagination: fewer denoising steps, batched candidates, faster GPU | `scripts/cosmos_speed.py`, `camera_only.py --cosmos-steps` | 4 steps: 1.8x faster, no less accurate; RTX PRO 3.2x an A5000 |
@@ -18,6 +19,30 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 | 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | measured: 52% -> 76%, timeouts 28% -> 4% |
 | 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | measured: 52% -> 64%, doorway 9 -> 20 of 31 |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
+
+---
+
+## 17. Moving obstacles: does imagining the future help when things move?
+
+**Proposed by:** the user (2026-12-07): "lets add moving obstacles and run the 50 task test", after the realistic
+student drove *identically* to the no-imagination car (same path, same crash; EXPERIMENTS #15) and the question "is
+Cosmos just not needed".
+**Why:** in a static room the future is the same room from another spot, so a depth reading + a map already know
+it and imagination can't add information. A ball crossing the car's route is the simplest case where it can:
+where the ball *will be* isn't in the current frame.
+**Change (option; default = static rooms):** `sandbox/env/movers.py`: `Mover` (a ball rolling back and forth along a
+straight track at constant speed), `DynamicRoom` (a `Room` whose solids include the movers at its current time; the
+env advances it every step, so the referee and the camera see the balls where they are), `add_crossing_movers` (n
+balls whose tracks cross the start-goal line through free space; never within 0.7 m of the car at t = 0).
+Perfect imagination (`SimRenderBackend`) draws each future frame with the balls where they will be then.
+`camera_only.py --movers N` adds them to the seeded benchmark tasks; results record what was hit and the car's speed
+then (`hit`, `hit_speed`: ~0 = a ball ran into a stopped car).
+**Run:** `sbatch --array=0-49 scripts/slurm/movers_bench.sbatch` (CPU; per task: with 2 balls no imagination /
+perfect imagination / perfect imagination `--now-horizon 0.5`; static control: no imagination / perfect imagination
+`--now-horizon 0.5`), then `scripts/merge_runs.py outputs/movers_bench` + `compare_runs.py` (Wilson CIs, paired McNemar).
+Perfect imagination is the ceiling: if it doesn't beat no imagination here, Cosmos can't either. If it does, the next
+step is clips with moving objects -> fine-tune Cosmos -> distill (the current Cosmos and students never saw motion).
+**Result:** pending.
 
 ---
 

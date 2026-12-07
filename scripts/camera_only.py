@@ -231,6 +231,9 @@ def main():
     ap.add_argument("--brake-confirm-rays", type=float, default=None,
                     help="safety brake fires only if the probe's rays also put an obstacle within this many m of the "
                          "car's front (BUGS #19; 0.2 for realistic rooms). Default: the front-clearance head alone")
+    ap.add_argument("--movers", type=int, default=0,
+                    help="benchmark tasks: add N balls rolling back and forth across the route (EXPERIMENTS #17). "
+                         "Default 0 = static rooms")
     ap.add_argument("--tasks", type=int, default=0,
                     help="seeded benchmark: N random rooms with the red backpack (overrides --rooms; implies --goal object)")
     ap.add_argument("--task-seed", type=int, default=TASK_SEED)
@@ -281,6 +284,12 @@ def main():
                 query, room = ginfo["query"], Path(room).name
             elif room.startswith("task_"):
                 spec = object_task_room(int(room.split("_")[1]), car)
+                if args.movers:
+                    from sandbox.env.movers import add_crossing_movers
+
+                    seed = int(room.split("_")[1])
+                    spec = add_crossing_movers(spec, np.random.default_rng(seed + 7), spec.start[:2],
+                                               spec.object(TARGET).center, n=args.movers)
             else:
                 spec = object_goal_room(room) if args.goal == "object" else room
             env = RCCarEnv(spec, car_params=car, camera_params=COSMOS_CAMERA, max_steps=int(args.seconds / car.dt))
@@ -305,14 +314,23 @@ def main():
                         viz.log_dream(dream_mosaic(plan.obs.image, plan.rollout, plan.score,
                                                    chosen=int(np.argmin(plan.score.total))))
             t0 = time.perf_counter()
-            r = run_episode(env, agent, seed=args.seed, viz=viz, on_step=on_step)
+            hits = []  # what the car hit first, and its speed then (~0 = a ball ran into the stopped car)
+
+            def on_step_hits(env, action, plan, sinfo, info, inner=on_step):
+                if info["collided"] and not hits:
+                    hits.append((info["collision_objects"], env.last_hit_speed))
+                if inner is not None:
+                    inner(env, action, plan, sinfo, info)
+
+            r = run_episode(env, agent, seed=args.seed, viz=viz, on_step=on_step_hits)
             if recorder is not None:
                 outcome = "reached the goal" if r.success else "COLLIDED" if r.collided else "did not reach the goal"
                 path = recorder.save(out / f"{cond}_{room}.mp4", f"{outcome} in {r.time_s:.1f} s")
                 print(f"  video: {path}", flush=True)
             row = dict(condition=cond, room=room, goal=args.goal, success=r.success, collided=r.collided,
                        timeout=not (r.reached or r.collided), sim_seconds=r.time_s, final_goal_dist=r.final_goal_dist,
-                       emergency_stops=r.n_emergency_stops, wall_seconds=time.perf_counter() - t0)
+                       emergency_stops=r.n_emergency_stops, wall_seconds=time.perf_counter() - t0,
+                       hit=hits[0][0] if hits else [], hit_speed=hits[0][1] if hits else None)
             rows.append(row)
             what = "reached" if r.success else "COLLIDED" if r.collided else "timeout"
             print(f"{cond:20s} {room:14s} {what:8s} {r.time_s:5.1f}s sim  goal dist {r.final_goal_dist:4.2f} m  "

@@ -79,6 +79,7 @@ class RCCarEnv(gym.Env):
         self.car.rng = self.np_random
         self.car.reset(CarState(*start))
         self.t, self.steps, self.n_collisions = 0.0, 0, 0
+        self._advance_movers()
         self.trail = [self.car.state.to_array()]
         self._prev_goal_dist = self.goal_dist()
         return self._gym_obs(), self._info(collided=[])
@@ -90,8 +91,10 @@ class RCCarEnv(gym.Env):
         new = self.car.step(action)
         self.t += self.car_params.dt
         self.steps += 1
+        self._advance_movers()
 
         hit = self.room.collisions(new, self.car_params)
+        self.last_hit_speed = float(new.speed) if hit else None  # ~0: a moving obstacle ran into a stopped car
         if hit:
             self.n_collisions += 1
             if not self.terminate_on_collision:
@@ -126,6 +129,13 @@ class RCCarEnv(gym.Env):
         return self._td.render(self.car.state, self.car_params, np.array(self.trail), goal)
 
     # ------------------------------------------------------------------ helpers
+    def _advance_movers(self):
+        """Moving obstacles (EXPERIMENTS #17): put them where they are at the env's time; refresh the camera."""
+        if hasattr(self.room, "set_time"):
+            self.room.set_time(self.t)
+            if self.camera is not None and hasattr(self.camera, "set_room") and getattr(self.camera, "room", None) is self.room:
+                self.camera.set_room(self.room)
+
     def set_room(self, room: Room):
         self.room = room
         if self.camera is not None:
