@@ -42,6 +42,17 @@ perfect imagination / perfect imagination `--now-horizon 0.5`; static control: n
 `--now-horizon 0.5`), then `scripts/merge_runs.py outputs/movers_bench` + `compare_runs.py` (Wilson CIs, paired McNemar).
 Perfect imagination is the ceiling: if it doesn't beat no imagination here, Cosmos can't either. If it does, the next
 step is clips with moving objects -> fine-tune Cosmos -> distill (the current Cosmos and students never saw motion).
+**Bug found by the smoke run:** perfect imagination drew its futures from the wrong place in object mode (BUGS #20);
+fixed before the benchmark.
+**Overnight (2026-12-07), all on the cluster:** the benchmark extended to 200 tasks (seeds 100000-100199) for all 5
+variants, plus `--own-map off` variants of no imagination / perfect imagination with balls (the car's map remembers a
+ball as a wall where it last saw it, which could hide what imagination adds); then `scripts/slurm/v4_movers_chain.sh`:
+dataset v4m (`make_clips.py --v2 --movers 2`: 4,000 clips, seeds 50000+, + 40 held-out, seeds 97000+), Cosmos
+fine-tune on v2 + v3 + v4m (40k steps, one RTX PRO 6000), export, and video evals of zero-shot / v2 / v3 / v4m on the
+held-out ball clips (+ v4m on the realistic held-out rooms); the benchmark merge runs when its arrays finish
+(`outputs/movers_bench/{movers,static}/compare.md`).
+**Dodge video (no imagination, task_100001):** the car stops at a gap in a wall while the yellow ball rolls through
+it, then goes; reached the backpack in 29.6 s, 155 safety stops (`outputs/movers_videos/reactive_successes/`).
 **Result:** pending.
 
 ---
