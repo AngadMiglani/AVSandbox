@@ -150,6 +150,27 @@ car but leave the ball where it started in 95-97% of first-second frames: they l
 no better than copying the first frame. Past ~3 s every model drifts toward 0.5 (the scenes have diverged; noise).
 The bar for v4m (trained on 4,000 clips with rolling balls): clearly above 0.05 at 0-1 s and 0.19 at 1-3 s.
 
+**v4m results (2026-12-08; fine-tune on v2 + v3 + 4,000 ball clips, 40k steps on one RTX PRO 6000, 7.0 h; checkpoints
+at 10k / 20k also scored):**
+
+| model | 0-1 s | 1-3 s | 3-6 s | PSNR 1 / 3 / 6 s (ball clips) |
+|---|---|---|---|---|
+| v3 | 0.05 | 0.19 | 0.50 | 23.1 / 19.2 / 17.3 |
+| v4m @ 10k | 0.10 | 0.20 | 0.55 | 20.8 / 17.3 / 16.4 |
+| v4m @ 20k | 0.36 | 0.35 | 0.52 | 21.5 / 18.6 / 17.3 |
+| **v4m @ 40k** | **0.40** | **0.35** | **0.61** | **23.6 / 19.7 / 18.6** |
+| copy frame 0 | 0.34 | 0.42 | 0.52 | |
+
+- v4m no longer freezes the ball (0.05 -> 0.40), but it is only at the "gets nothing right" level (copy frame 0: 0.34 /
+  0.42), i.e. **no evidence yet that it predicts where the ball goes**. Frames checked by eye (clips 97003, 97004):
+  in 97003 it lets the ball leave the view as the real one does (v3 keeps it on screen), with some smearing around the
+  pillar; in 97004 it keeps the approaching ball small and in place (frozen) while the real one grows toward the car.
+  Mixed, not a pass. The score is per frame over ~40 clips (no per-clip CI yet), so 0.40 vs 0.34 is not a real gap.
+- Whole-frame quality is fine: ball clips 23.6 / 19.7 / 18.6 (best of all models at 3 / 6 s); unseen realistic rooms
+  21.6 / 19.3 / 18.4 vs v3 21.8 / 19.5 / 18.6: **adding ball data cost no realism**.
+- Conclusion: 4,000 ball clips mixed into the v2 + v3 data (2 balls per clip, small in the frame) teach Cosmos that
+  the ball may move, not where it goes. The bar above is not met.
+
 ---
 
 ## 16. Stronger statistics, and less weight on the current frame
