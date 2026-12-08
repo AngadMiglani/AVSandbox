@@ -39,7 +39,26 @@ them to the wall behind).
 **Run:** `movers_bench.sbatch` RUN=movers/reactive_forget, movers/imagine_forget, static/reactive_forget (`--forget-moving
 1.0`, 200 tasks; queued to start after the Cosmos v4m fine-tune starts). Compare with #17's reactive / imagine
 (map on) and *_nomap (map off); the static control checks that static memory isn't lost.
-**Result:** pending.
+**Result (2026-12-08; 200 tasks with 2 crossing balls, same tasks for every condition; `merge_runs.py` +
+`compare_runs.py`, outputs/movers_bench/{movers,static}/compare.md):**
+
+| condition | success (95% CI) | collisions (with a ball) | timeouts | paired vs map on, same planner |
+|---|---|---|---|---|
+| reactive, map on | 16% (11-21%) | 109 (76) | 60 | |
+| reactive, forget 1 s | 16% (12-22%) | 107 (69) | 60 | 12 vs 10 tasks, p = 0.83 |
+| reactive, map off | 21% (16-27%) | 122 (95) | 36 | 30 vs 19, p = 0.15 |
+| imagine (perfect), map on | 18% (13-23%) | 101 (70) | 64 | |
+| imagine, forget 1 s | 22% (17-28%) | 96 (66) | 60 | 19 vs 10, p = 0.14 |
+| imagine, map off | 26% (20-32%) | 108 (90) | 40 | 34 vs 17, p = 0.024 |
+| static rooms: reactive / forget | 42% / 41% | 32 / 32 | 84 / 86 | 11 vs 13, p = 0.84 |
+
+- Forgetting moving things costs nothing in static rooms (42 vs 41%) and cuts ball collisions a little (76 -> 69,
+  70 -> 66), but **does not recover what turning the map off recovers**: timeouts stay at 60 (map off: 36-40). The
+  stale-ball cells are not the main way the map hurts here, or the "seen empty within 3 s" test misses most of them
+  (a ball usually rolls over floor the camera saw only once or twice). Not significant for either planner.
+- Perfect imagination with the map off is the best condition (26%, vs 21% for reactive with the map off, 29 vs 19
+  tasks, p = 0.19).
+- Not adopted as default. Next, if pursued: find why the map causes timeouts with balls (look at the stuck runs).
 
 ---
 
