@@ -160,3 +160,47 @@ def test_training_shows_past_frames(tmp_path, monkeypatch):
     assert int(d[0]["video"][0, 0, 0, 0]) == 12 and d[0]["video"].shape[1] == 29
     seen = {tuple(d[0]["sequence_plan"].condition_frame_indexes_vision) for _ in range(60)}
     assert seen == {(0,), (0, 1), (0, 1, 2)}
+
+
+def _replay_file(path):
+    """A 12 x 3 m hall (half size), one person crossing it, seen from t = 1 to 5 s."""
+    blocked = np.ones((240, 60), bool)
+    blocked[4:-4, 4:-4] = False
+    t = np.arange(1, 5, 0.2)
+    np.savez(path, blocked=blocked, res=0.05, start=[1.0, 1.5, 0, 0, 0], goal=[8.0, 1.5], track_t=t,
+             track_xy=np.stack([np.full(len(t), 4.0), 0.4 + 0.5 * (t - 1)], 1), track_range=[[0, len(t)]])
+
+
+def test_replayed_person_walks_their_recorded_path_then_leaves(tmp_path):
+    from sandbox.env.replay_room import load_replay
+
+    _replay_file(tmp_path / "replay_x.npz")
+    room = load_replay(tmp_path / "replay_x.npz")
+    m = room.movers[0]
+    assert np.allclose(m.center(3.0), [4.0, 1.4], atol=1e-6)
+    assert np.allclose(m.center(5.8), [4.0, 2.8], atol=1e-6)  # out of view: straight on
+    assert m.center(8.0)[0] < 0  # ... then gone
+    room.set_time(3.0)
+    assert room.sdf(np.array([[4.0, 1.4]]))[0] < 0 < room.sdf(np.array([[6.0, 1.5]]))[0]
+
+
+def test_replay_run_reaches_the_goal(tmp_path):
+    import subprocess
+
+    _replay_file(tmp_path / "replay_x.npz")
+    subprocess.run([sys.executable, "scripts/egowalk_replay.py", "run", "--tasks", str(tmp_path), "--condition", "oracle",
+                    "--out", str(tmp_path / "out")], check=True, cwd=Path(__file__).parents[1])
+    import json
+
+    r = json.loads((tmp_path / "out/results.json").read_text())[0]
+    assert r["success"], r
+
+
+def test_commands_are_parsed_or_refused():
+    from sandbox.goals.command import parse
+
+    steps = parse("Go to the red backpack, wait 3 seconds, then come back")
+    assert [(s.kind, s.what, s.amount) for s in steps] == [("find", "red backpack", 0), ("wait", "", 3), ("return", "", 0)]
+    assert parse("follow the man in black")[0].what == "man in black"
+    with pytest.raises(ValueError, match="sandwich"):
+        parse("go to the door then make me a sandwich")

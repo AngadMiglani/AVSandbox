@@ -88,6 +88,8 @@ class ObjectSeekingAgent:
         self.track: list[np.ndarray] = []
         self.last_detection = None
         self._last_goal = None
+        # set by typed commands (sandbox/goals/command.py): stand still / drive to this point / keep this distance
+        self.hold, self.fixed_goal, self.follow_m = False, None, None
 
     # ------------------------------------------------------------------ one step
     def act(self, env, goal_ignored: Goal = None):
@@ -132,7 +134,7 @@ class ObjectSeekingAgent:
         self._fields = None  # recomputed lazily when the planner plans
 
         replan = False
-        if self.k % self.cfg.detect_every == 0:
+        if self.k % self.cfg.detect_every == 0 and self.fixed_goal is None and not self.hold:
             replan |= self._detect(obs.image, est)
         replan |= self._update_target(s)
         if replan:
@@ -166,13 +168,13 @@ class ObjectSeekingAgent:
             return False
         first = self.object_xy is None
         self.n_seen += 1
-        w = 1.0 / min(self.n_seen, 5)  # running mean of the last few sightings (closer views are better)
+        w = 1.0 / min(self.n_seen, 2 if self.follow_m else 5)  # running mean of the last few sightings (closer views are better)
         self.object_xy = p if first else (1 - w) * self.object_xy + w * p
         self.mode = "object"
         return first
 
     def _update_target(self, s) -> bool:
-        if self.mode == "object":
+        if self.mode == "object" or self.fixed_goal is not None or self.hold:
             return False
         car_xy = s[:2]
         if self.frontier is not None:
@@ -213,13 +215,19 @@ class ObjectSeekingAgent:
             best = car_xy + 1.0 * np.array([np.cos(h + 0.8), np.sin(h + 0.8)])
         return best
 
+    def stop_point(self, car_xy) -> np.ndarray:
+        """Where to stand next to the object."""
+        v = self.object_xy - car_xy
+        dist = np.linalg.norm(v)
+        back = self.car.length / 2 + (self.follow_m or self.cfg.standoff_m)
+        return self.object_xy - v / max(dist, 1e-6) * min(back, dist)
+
     def _goal(self, s) -> Goal:
         car_xy = s[:2]
-        if self.mode == "object":
-            v = self.object_xy - car_xy
-            dist = np.linalg.norm(v)
-            back = self.car.length / 2 + self.cfg.standoff_m
-            stop = self.object_xy - v / max(dist, 1e-6) * min(back, dist)
+        if self.hold:
+            return Goal(tuple(car_xy), stop_at_goal=True)
+        if self.fixed_goal is not None or self.mode == "object":
+            stop = self.fixed_goal if self.fixed_goal is not None else self.stop_point(car_xy)
             wp = self.grid.waypoint(car_xy, stop, self.cfg.lookahead_m)
             final = np.linalg.norm(stop - car_xy) <= self.cfg.lookahead_m + 0.05
             return Goal(tuple(stop if final else wp), stop_at_goal=bool(final))

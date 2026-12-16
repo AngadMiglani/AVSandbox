@@ -201,6 +201,8 @@ def train(args):
 
         tr = RealSequences(args.real, False, True, args.history)
         va = RealSequences(args.real, True, False, args.history, limit=args.val_limit)
+        if args.data:  # one network for both worlds; scored on the real one (and on --val at the end)
+            tr = torch.utils.data.ConcatDataset([Sequences(args.data, True, args.history), tr])
     else:
         tr, va = Sequences(args.data, True, args.history), Sequences(args.val, False, args.history, args.val_limit)
     strict = bool(args.real)
@@ -246,6 +248,11 @@ def train(args):
     torch.save(dict(state=net.state_dict(), width=args.width, threshold=best, history=args.history), out / "occ.pt")
     final = evaluate(net, V, dev, best, strict)
     (out / "final.json").write_text(json.dumps(dict(threshold=best, **final), indent=1))
+    if args.real and args.val:
+        W = torch.utils.data.DataLoader(Sequences(args.val, False, args.history, args.val_limit), args.batch, **kw)
+        sim = evaluate(net, W, dev, best)
+        (out / "final_sim.json").write_text(json.dumps(dict(threshold=best, **sim), indent=1))
+        print("on simulated data: F1 " + " ".join(f"{v:.2f}" for v in sim["f1"]), flush=True)
     print(f"threshold {best}: recall " + " ".join(f"{v:.2f}" for v in final["recall"]) + " | precision "
           + " ".join(f"{v:.2f}" for v in final["precision"]), flush=True)
 
