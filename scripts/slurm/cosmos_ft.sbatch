@@ -23,7 +23,7 @@ export PATH="$HOME/.local/uv-0.11.29:$PATH"   # the framework runs `uv run ... h
 # NCCL's network plugin segfaults on the CS GPU nodes (BUGS.md #10); one GPU needs no network transport
 export NCCL_NET_PLUGIN=none NCCL_IB_DISABLE=1
 export DATASET_PATH="${DATASET_PATH:-$REPO/outputs/cosmos/ft_data}"   # dataset v2: DATASET_PATH=$REPO/outputs/cosmos/ft_data_v2
-export BASE_CHECKPOINT_PATH="$FW/examples/checkpoints/Cosmos3-Edge"
+export BASE_CHECKPOINT_PATH="${BASE_CHECKPOINT_PATH:-$FW/examples/checkpoints/Cosmos3-Edge}"   # or an earlier run's iter_* folder
 export WAN_VAE_PATH="$FW/examples/checkpoints/wan22_vae/Wan2.2_VAE.pth"
 export IMAGINAIRE_OUTPUT_ROOT="$REPO/outputs/cosmos/ft_runs/iters_${ITERS}_gpus_$GPUS${RUN_TAG:+_$RUN_TAG}"   # RUN_TAG=data_v2 etc.
 # Submitted twice for different GPU types? The first copy to start cancels the other (CANCEL_ON_START=<job id>).
@@ -32,6 +32,9 @@ export IMAGINAIRE_OUTPUT_ROOT="$REPO/outputs/cosmos/ft_runs/iters_${ITERS}_gpus_
 if [ -n "${CANCEL_FILE:-}" ] && [ -f "$CANCEL_FILE" ]; then
   grep -vx "$SLURM_JOB_ID" "$CANCEL_FILE" | xargs -r scancel 2>/dev/null || true
 fi
+export CHUNK="${CHUNK:-20}" WINDOWS="${WINDOWS:-}" HISTORY="${HISTORY:-}"   # past frames: see cosmos_ft/av_clip_dataset.py
+cp "$REPO/cosmos_ft/av_clip_dataset.py" "$FW/cosmos_framework/data/generator/action/datasets/av_clip_dataset.py"
+cp "$REPO/cosmos_ft/action_fd_av_edge.py" "$FW/cosmos_framework/configs/base/experiment/action/posttrain_config/action_fd_av_edge.py"
 nvidia-smi --query-gpu=name,memory.total --format=csv
 cd "$FW"
 PYTHONPATH=. .venv/bin/python -m cosmos_framework.scripts.train \

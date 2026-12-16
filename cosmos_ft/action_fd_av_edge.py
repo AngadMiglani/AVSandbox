@@ -12,6 +12,7 @@ fine-tuning of the generation pathway (the DROID recipe's parameter set), single
 """
 
 import copy
+import os
 
 from hydra.core.config_store import ConfigStore
 
@@ -22,7 +23,7 @@ from cosmos_framework.utils.lazy_config import LazyCall as L
 from cosmos_framework.utils.lazy_config import LazyDict
 
 cs = ConfigStore.instance()
-CHUNK = 20
+CHUNK = int(os.environ.get("CHUNK", 20))  # 28 with past frames: 8 past + now + 20 future
 
 
 def _make_model_config() -> dict:
@@ -108,7 +109,8 @@ action_fd_av_edge = LazyDict(
                 batch_size=1, in_order=False, num_workers=3, persistent_workers=True, pin_memory=True,
                 prefetch_factor=2, sampler=None,
                 datasets=dict(av_sandbox=dict(ratio=1, dataset=L(get_action_av_clip_sft_dataset)(
-                    root="${oc.env:DATASET_PATH}", chunk_length=CHUNK, stride=10, resolution="480",
+                    root="${oc.env:DATASET_PATH}", chunk_length=CHUNK, stride=10,
+                    windows=os.environ.get("WINDOWS", ""), history=os.environ.get("HISTORY", ""), resolution="480",
                     max_action_dim="${model.config.max_action_dim}", cfg_dropout_rate=0.1,
                     tokenizer_config="${model.config.vlm_config.tokenizer}"))),
             ),
