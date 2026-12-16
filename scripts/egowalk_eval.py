@@ -183,14 +183,15 @@ def occupancy_marks(d, name, forecasters, scans_dir):
     from sandbox.worldmodel.real_scans import SHRINK, sample
 
     rec, s = name.replace("case_", "").rsplit("_", 1)
-    z = np.load(scans_dir / f"{rec}.npz")
     k = int(s) + NOW
-    R, S = z["ranges"][k - 4:k + 11] * SHRINK, z["states"][k - 4:k + 11].copy()
-    S[:, :2] *= SHRINK
     out, areas = {}, {}
     for n, f in forecasters.items():
+        z = np.load(scans_dir.parent / ("scans_rgb" if n.endswith("_rgb") else scans_dir.name) / f"{rec}.npz")
+        R, S = z["ranges"][k - 4:k + 11] * SHRINK, z["states"][k - 4:k + 11].copy()
+        S[:, :2] *= SHRINK
         x, y, now = sample(R, S, 4, f.history)
-        out["real later scan"], areas["real later scan"] = y == 1, np.zeros(len(y))
+        if not n.endswith("_rgb"):
+            out["real later scan"], areas["real later scan"] = y == 1, np.zeros(len(y))
         occ = f(x) > f.threshold
         near_now = ndimage.binary_dilation(now[0] > 0, iterations=2)
         out[n], areas[n] = occ, (occ & ~near_now & (now[1] > 0)).sum((1, 2)) * (0.05 / SHRINK) ** 2
@@ -364,7 +365,8 @@ def main():
     ap.add_argument("--steps", type=int, default=30)
     ap.add_argument("--shard", default="0/1")
     ap.add_argument("--names", nargs="*", default=[])
-    ap.add_argument("--occ", nargs="*", default=[], help="name=checkpoint of occupancy forecasters (needs --root)")
+    ap.add_argument("--occ", nargs="*", default=[], help="name=checkpoint of occupancy forecasters (needs --root). Names ending in _rgb get distances read "
+                         "from the pictures alone (real_probe.py scans) instead of the depth camera's")
     ap.add_argument("--min-move", type=float, default=0.4)
     ap.add_argument("--out", type=Path, default=Path("outputs/egowalk/score.json"))
     args = ap.parse_args()
