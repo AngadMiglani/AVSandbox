@@ -25,12 +25,14 @@ def _font(size):
 class SurroundRecorder:
     """Call on_step(...) from run_episode, then save(). `seeker` is the ObjectSeekingAgent; `status` -> text to show."""
 
-    def __init__(self, env, car, seeker, title: str, status=None, cameras: bool = True, every: int = 2):
+    def __init__(self, env, car, seeker, title: str, status=None, cameras: bool = True, every: int = 2, photo=None):
         self.env, self.car, self.seeker, self.title = env, car, seeker, title
         self.status, self.cameras, self.every = status, cameras, every
+        self.photo = photo  # t -> picture shown instead of the car's cameras (the real recording, EXPERIMENTS #24)
         W, H = env.room.size
         self.top = TopDownRenderer(env.room, px_per_m=min(620 / W, 600 / H))
         self.frames, self.paths, self.k = [], [], 0
+        self.note = "True map, for you only. The car never sees it."
         self.big, self.small = _font(20), _font(14)
 
     def _belief(self, size: int):
@@ -84,9 +86,14 @@ class SurroundRecorder:
                                               paths=getattr(self, "drawn", [])))
         top.thumbnail((620, 610))
         c.paste(top, (16, 64))
-        d.text((16, 698), "True map, for you only. The car never sees it.", fill=MUTED, font=self.small)
+        d.text((16, 698), self.note, fill=MUTED, font=self.small)
         y = 64
-        if self.cameras:
+        if self.photo is not None:
+            im = self.photo(env.t)
+            c.paste(Image.fromarray(im).resize((600, 375)), (660, y + 18))
+            d.text((660, y), "the real recording at this moment (its camera, not the car's)", fill=MUTED, font=self.small)
+            y = 478
+        elif self.cameras:
             ims = self.seeker.surround.images()
             for k, name in enumerate(("front", "left", "right", "rear")):
                 im = Image.fromarray(ims[k]).resize((296, 171))

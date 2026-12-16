@@ -123,6 +123,8 @@ def run(args):
 
     i, n = map(int, args.shard.split("/"))
     files = sorted(args.tasks.glob("replay_*.npz"))[: args.limit][i::n]
+    if args.only:
+        files = [f for f in files if any(o in f.stem for o in args.only)]
     args.out.mkdir(parents=True, exist_ok=True)
     car, rows = CarParams(), []
     for f in files:
@@ -162,10 +164,24 @@ def run(args):
             agent.fixed_goal = point
 
         agent.reset = reset_with_goal
-        hits, states = [], []
+        hits, states, rec = [], [], None
+        if args.video:
+            from sandbox.data.egowalk import Recording
+            from sandbox.viz.surround_video import SurroundRecorder
+
+            t = np.load(f)
+            first = int(t["first"])
+            shots = [im for _, im in Recording(args.root, str(t["rec"])).frames(first, first + FRAMES)]
+            names = dict(now="assumes nothing moves", velocity="plain physics", learned="learned forecast",
+                         oracle="perfect foresight")
+            rec = SurroundRecorder(env, car, agent, f"Driving through a real place: {names[args.condition]}",
+                                   photo=lambda t, shots=shots: shots[min(BEFORE + int(t * 5), len(shots) - 1)])
+            rec.note = "Map and people (blue) rebuilt from the recording. The car sees only distances around it."
 
         def on_step(env, action, plan, sinfo, info):
             states.append(env.car.state.to_array()[:4])
+            if rec is not None:
+                rec.on_step(env, action, plan, sinfo, info)
             if info["collided"] and not hits:
                 hits.append((info["collision_objects"], env.last_hit_speed))
 
@@ -175,6 +191,10 @@ def run(args):
                          timeout=not (r.reached or r.collided), sim_seconds=r.time_s, final_goal_dist=r.final_goal_dist,
                          hit=hits[0][0] if hits else [], hit_speed=hits[0][1] if hits else None,
                          wall_seconds=time.perf_counter() - t0))
+        if rec is not None:
+            rec.save(args.out / f"{f.stem}_{args.condition}.mp4", "reached the goal" if r.success else "hit a person" if
+                     hits and any(h.startswith("mover") for h in hits[0][0]) else "hit something" if hits else "out of time",
+                     r.success)
         np.savez_compressed(args.out / f"{f.stem}.npz", states=np.array(states))
         (args.out / (f"results_{i}.json" if n > 1 else "results.json")).write_text(json.dumps(rows, indent=1, default=float))
         print(f.stem, "reached" if r.success else f"COLLIDED {hits[0]}" if r.collided else "timeout", f"{r.time_s:.1f} s", flush=True)
@@ -216,6 +236,8 @@ def main():
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--condition", choices=["now", "velocity", "learned", "oracle"], default="now")
     ap.add_argument("--occ-model", default="models/occ_forecast.pt")
+    ap.add_argument("--only", nargs="*", default=[], help="only tasks whose name contains one of these")
+    ap.add_argument("--video", action="store_true", help="also save an mp4 per drive (needs --root)")
     ap.add_argument("--seconds", type=float, default=19.0, help="the recording lasts 20 s after the start")
     ap.add_argument("--shard", default="0/1")
     ap.add_argument("--out", type=Path, default=Path("outputs/replay/now"))
