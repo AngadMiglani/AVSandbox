@@ -10,6 +10,9 @@ Two measures, both at 0-1, 1-2 and 2-4 s:
   follows  how far along the person's true walk since "now" did the model move them (0 = stood still, 1 = the truth)? The
            share with 0.5-1.5, over people who really moved at least --min-move m. Lost people count as misses.
   error    metres between the imagined and the true position on the ground, where every method still sees the person.
+  found    the true spot is marked: the method's person is within 0.4 m of the real one. ghost: the spot they left is still
+           marked (within 0.4 m). These two also work for occupancy forecasts (--occ name=path, up to 2 s): marked = an
+           occupied cell within 0.3 m. `area` is the floor an occupancy forecast marks beyond what is seen now (m2).
 Positions in a picture come from the person's box: direction from its middle, distance from how much its height changed.
 Baselines: still (the person stops now), constant velocity (from the depth camera's last second), and the real video through
 the same scorer (what the measuring method itself loses).
@@ -171,7 +174,41 @@ def ground(box, z_now, h_now, pose):
     return out
 
 
-def score_case(d, videos, det):
+def occupancy_marks(d, name, forecasters, scans_dir):
+    """{forecaster: (T, N, N) bool} for frames 9..18, the scan now (N, N) and its state, from the recording's scans."""
+    from scipy import ndimage
+
+    from sandbox.worldmodel.real_scans import SHRINK, sample
+
+    rec, s = name.replace("case_", "").rsplit("_", 1)
+    z = np.load(scans_dir / f"{rec}.npz")
+    k = int(s) + NOW
+    R, S = z["ranges"][k - 4:k + 11] * SHRINK, z["states"][k - 4:k + 11].copy()
+    S[:, :2] *= SHRINK
+    out, areas = {}, {}
+    for n, f in forecasters.items():
+        x, _, now = sample(R, S, 4, f.history)
+        occ = f(x) > f.threshold
+        near_now = ndimage.binary_dilation(now[0] > 0, iterations=2)
+        out[n], areas[n] = occ, (occ & ~near_now & (now[1] > 0)).sum((1, 2)) * (0.05 / SHRINK) ** 2
+    return out, areas, S[4]
+
+
+def marked(occ, state, xy_real, radius=0.3):
+    """Is any cell within `radius` (real m) of this real ground position occupied?"""
+    from sandbox.perception.surround import to_car
+    from sandbox.worldmodel.occupancy import HALF, N, RES
+    from sandbox.worldmodel.real_scans import SHRINK
+
+    c = (to_car(np.asarray(xy_real) * SHRINK, state) + HALF) / RES
+    r = radius * SHRINK / RES
+    if not ((c > 0) & (c < N)).all():
+        return np.nan
+    i, j = np.mgrid[0:N, 0:N]
+    return float(occ[(i + 0.5 - c[0]) ** 2 + (j + 0.5 - c[1]) ** 2 <= r * r].any())
+
+
+def score_case(d, videos, det, occ=None):
     """-> rows per person: for each source the progress (T,) and ground error (T,) over frames 9..28."""
     poses, fut = d["poses"], slice(NOW + 1, FRAMES)
     boxes = {name: [b for i in range(0, len(v), 10) for b in det(list(v[i:i + 10]))] for name, v in videos.items()}
@@ -199,6 +236,18 @@ def score_case(d, videos, det):
         for name, P in guess.items():
             row["h"][name] = ((P - pos[NOW])[:, :2] * true).sum(1) / np.maximum(moved, 1e-6) ** 2
             row["err"][name] = np.linalg.norm((P - pos[fut])[:, :2], axis=1)
+        row["found"] = {n: np.where(np.isfinite(moved), np.nan_to_num(e, nan=9.0) < 0.4, np.nan).astype(float)
+                        for n, e in row["err"].items()}
+        row["ghost"] = {n: (np.linalg.norm((P - pos[NOW])[:, :2], axis=1) < 0.4).astype(float) for n, P in guess.items()}
+        row["area"] = {}
+        if occ is not None:
+            for n, o in occ[0].items():
+                f, g, a = (np.full(len(moved), np.nan) for _ in range(3))
+                a[:len(o)] = occ[1][n]
+                for k in range(len(o)):
+                    if np.isfinite(moved[k]):
+                        f[k], g[k] = marked(o[k], occ[2], pos[NOW + 1 + k][:2]), marked(o[k], occ[2], pos[NOW][:2])
+                row["found"][n], row["ghost"][n], row["area"][n] = f, g, a
         rows.append(row)
     return rows
 
@@ -234,18 +283,45 @@ def summarize(cases: dict, min_move: float, rng=None):
     return out
 
 
+def summarize_marks(cases: dict, min_move: float, rng=None):
+    """Shares of person-frames (people who moved >= min_move) found / left as ghosts, and the marked area."""
+    rng = rng or np.random.default_rng(0)
+    keys = [c for c in sorted(cases) if cases[c]]
+    names = sorted(cases[keys[0]][0]["found"])
+    out = {}
+    for label, (a, b) in list(BINS.items())[:2]:
+        sl = slice(a - NOW - 1, b - NOW)
+        out[label] = {}
+        for n in names:
+            r = {}
+            for what in ("found", "ghost"):
+                per = [np.concatenate([row[what][n][sl][np.nan_to_num(row["moved"][sl]) >= min_move] for row in cases[c]])
+                       for c in keys]
+                boot = [np.nanmean(np.concatenate([per[j] for j in rng.integers(len(keys), size=len(keys))]))
+                        for _ in range(1000)]
+                r[what], r[what + "_ci"] = float(np.nanmean(np.concatenate(per))), np.percentile(boot, [2.5, 97.5]).tolist()
+            ar = [cases[c][0]["area"][n][sl] for c in keys if n in cases[c][0]["area"]]
+            r["area"] = float(np.mean(ar)) if ar else None
+            out[label][n] = r
+    return out
+
+
 def score(args):
     from scripts.egowalk_people import People
 
+    from sandbox.worldmodel.occupancy import OccupancyForecaster
+
     det = People(0.5)
     cases = {}
+    forecasters = {n: OccupancyForecaster(p) for n, p in (o.split("=") for o in args.occ)}
     files = sorted(args.cases.glob("case_*.npz"))[: args.limit]
     files = [f for f in files if all((args.runs / r / f"{f.stem}.npz").exists() for r in args.names)]
     for f in files:
         d = load_case(f)
         vids = {"real video": d["video"][NOW + 1:], "repeat last frame": np.repeat(d["video"][NOW:NOW + 1], FRAMES - NOW - 1, 0)}
         vids |= {r: np.load(args.runs / r / f"{f.stem}.npz")["video"] for r in args.names}
-        cases[f.stem] = score_case(d, vids, det)
+        occ = occupancy_marks(d, f.stem, forecasters, args.root / "scans") if forecasters else None
+        cases[f.stem] = score_case(d, vids, det, occ)
     res = summarize(cases, args.min_move)
     lines = [f"{len(cases)} windows, {sum(map(len, cases.values()))} people, who moved >= {args.min_move} m", "",
              "| | " + " | ".join(f"follows {b} | error {b}" for b in BINS) + " |", "|---" * (1 + 2 * len(BINS)) + "|"]
@@ -256,6 +332,15 @@ def score(args):
             cells.append(f"{r['follows']:.2f} [{r['ci'][0]:.2f}-{r['ci'][1]:.2f}] (n={r['n']}) | " +
                          (f"{r['error_m']:.2f} m" if r["error_m"] is not None else "-"))
         lines.append(f"| {n} | " + " | ".join(cells) + " |")
+    marks = summarize_marks(cases, args.min_move)
+    lines += ["", "| | " + " | ".join(f"found {b} | ghost {b}" for b in marks) + " | extra floor marked |",
+              "|---" * (2 + 2 * len(marks)) + "|"]
+    for n in sorted(marks["1-2 s"], key=lambda n: marks["1-2 s"][n]["found"]):
+        cells = [f"{m[n]['found']:.0%} ({m[n]['found_ci'][0]:.0%}-{m[n]['found_ci'][1]:.0%}) | {m[n]['ghost']:.0%}"
+                 for m in marks.values()]
+        area = marks["1-2 s"][n]["area"]
+        lines.append(f"| {n} | " + " | ".join(cells) + f" | {f'{area:.1f} m2' if area is not None else '-'} |")
+    res["marks"] = marks
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.with_suffix(".md").write_text("\n".join(lines) + "\n")
     args.out.write_text(json.dumps(res, indent=1))
@@ -276,6 +361,7 @@ def main():
     ap.add_argument("--steps", type=int, default=30)
     ap.add_argument("--shard", default="0/1")
     ap.add_argument("--names", nargs="*", default=[])
+    ap.add_argument("--occ", nargs="*", default=[], help="name=checkpoint of occupancy forecasters (needs --root)")
     ap.add_argument("--min-move", type=float, default=0.4)
     ap.add_argument("--out", type=Path, default=Path("outputs/egowalk/score.json"))
     args = ap.parse_args()

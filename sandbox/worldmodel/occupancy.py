@@ -99,6 +99,7 @@ class OccupancyForecaster:
         self.net.load_state_dict(ck["state"])
         self.device = device
         self.threshold = float(ck.get("threshold", 0.5))
+        self.history = int(ck.get("history", PAST))  # how many of its PAST scans it was trained to use
 
     def __call__(self, x: np.ndarray) -> np.ndarray:
         """(2 PAST, N, N) -> (len(FUTURE), N, N) probability that a cell is occupied at each future time."""
