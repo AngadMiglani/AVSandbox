@@ -112,6 +112,17 @@ car's actual motion as AV actions, 60 predicted frames compared with the real on
 
 Next: fine-tune on 2,000 sandbox clips (`cosmos_ft/`) and repeat this test.
 
+## What Cosmos can and can't predict (2026-12-17)
+
+- **It needs to see the past.** Forward dynamics conditions on ONE clean frame, in NVIDIA's recipe and in diffusers; nothing in
+  one picture says how things move (BUGS #22). `history=8` gives it 9 frames (any multiple of 4, plus 1).
+- **Balls in sandbox rooms, retrained with the past:** right place in 72% of frames 0-1 s ahead, 39% at 1-2 s, chance beyond
+  (EXPERIMENTS #20). With one picture: 31% after 40,000 steps.
+- **Real people:** stock Cosmos finds 14% of them 1-2 s ahead, less than "nothing moves" (24%) and far less than the
+  1.5 M-parameter occupancy forecast (67%), which is also ~1,000x faster (EXPERIMENTS #22).
+- **So, in this project:** the occupancy forecast drives; Cosmos is the research track. As a teacher it can't beat the car's own
+  later scans, which are free and correct labels.
+
 ## Fine-tuning runs (2026-12-01, one RTX PRO 6000)
 
 Full fine-tune of Cosmos3-Edge forward dynamics (AV domain) on 2,000 sandbox clips, 20-action chunks

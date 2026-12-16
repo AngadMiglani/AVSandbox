@@ -15,6 +15,28 @@ and why), [COSMOS](docs/COSMOS.md) (Cosmos 3 facts and fine-tuning), [NUREC](doc
 scenes), [COMPUTE](docs/COMPUTE.md) (running on Duke's clusters),
 [AGENTS](AGENTS.md) (guide for coding agents).
 
+## Where it stands (2026-12-17)
+
+The car now drives among moving things. It looks all around (360 deg of distances), and a small world model (1.5 M parameters,
+23 ms on a laptop CPU) forecasts which floor will be taken for the next 2 s. It learns from the car's own later scans, so
+driving around makes its training data. The planner is unchanged. Success with the same car and planner, when it assumes...
+
+| test | nothing moves | plain physics | **the forecast** | perfect foresight |
+|---|---|---|---|---|
+| sandbox rooms, two rolling balls (200 tasks) | 43% | 64% | **82%** | 80% |
+| real places with real people's recorded paths (110 drives, unseen days) | 47% | 51% | **65%** | 74% |
+
+In the real places it hits 14 people instead of 38. It is still a simulated car, and recorded people don't step aside.
+Distances must be good to ~10%: from photos alone (~25% error) the gain is gone, so a real car needs a lidar or depth cameras.
+
+**Cosmos** had been shown a single still picture, so it couldn't know how anything moves. Shown 0.9 s of video and retrained, it
+puts a rolling ball in the right place 72% of the time up to 1 s ahead (before: 31%). On real people it is still behind
+the small forecast. Details: [EXPERIMENTS #20-#25](docs/EXPERIMENTS.md), [COSMOS](docs/COSMOS.md).
+
+```bash
+python scripts/run_command.py "go to the red backpack, wait 2 seconds, then come back" --room task_100003 --movers 2
+```
+
 ## See it drive
 
 **Camera only, no map, imagining the future.** The car sees only its camera. Before each move it imagines what
@@ -270,10 +292,12 @@ configs/rooms/        room layouts (yaml): walls, named/colored objects, start, 
 sandbox/env/          car.py (bicycle model), room.py (geometry, collision, SDF, random rooms),
                       camera.py (raycaster), rc_env.py (gymnasium env)
 sandbox/dynamics/     base.py (THE interface), bicycle.py, learned_state.py (MLP), cosmos.py (Cosmos 3),
-                      reactive.py (camera, no imagination)
+                      reactive.py (camera, no imagination), surround.py (what moves next: nothing / physics / forecast)
+sandbox/worldmodel/   occupancy forecast: model, training data, training (sandbox and real scans)
 sandbox/planner/      sampler, scorer, costmap (shortest drivable distance), mpc, safety, runner,
                       explore.py (find an object with no map)
-sandbox/perception/   odometry, the car's own map, object detector
+sandbox/perception/   odometry, the car's own map, object detector, 360 deg scan, distances from photos
+sandbox/goals/        goals and typed commands
 sandbox/rl/           nav_env.py (RL env, reward presets), train_ppo.py
 sandbox/probe.py      CNN: camera frame -> obstacle distances
 sandbox/data/         episode logging and training windows

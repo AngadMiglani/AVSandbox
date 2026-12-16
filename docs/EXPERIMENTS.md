@@ -6,9 +6,13 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 25 | 2026-12-17 | How good do the distances have to be? (lidar vs photos) | `egowalk_replay.py --range-error`, `train_occ.py --range-error`, `perception/real_probe.py`, `perception/depth_scan.py` | up to ~10% error fine; photo-level error (25%) removes the gain -> measure distance |
+| 24 | 2026-12-17 | Drive through real places with real people's recorded paths | `scripts/egowalk_replay.py` | **nothing moves 47% -> forecast 65%** (perfect foresight 74%), people hit 38 -> 14 |
 | 23 | 2026-12-17 | Typed commands: "go to the red backpack, wait 3 seconds, then come back" | `scripts/run_command.py`, `sandbox/goals/command.py` | works in the sandbox; refuses what it doesn't understand |
-| 21 | 2026-12-17 | 360 deg cameras + a small world model that forecasts where everything will be for 2 s | `camera_only.py --conditions surround_learned`, `sandbox/worldmodel/` | **balls: 43% -> 76% of tasks solved (perfect foresight: 80%)**; static rooms 88 -> 90%; 23 ms on a laptop CPU |
-| 19 | 2026-12-07 | Map that forgets moving things (keeps walls it can't see, drops balls) | `camera_only.py --forget-moving S`, `OccupancyGrid(dynamic_ttl_s)` | running (200 tasks) |
+| 22 | 2026-12-17 | Real people on real video: where will they be in 1-2 s? | `scripts/egowalk_eval.py`, `train_occ.py --real` | forecast 67%, stock Cosmos 14%, nothing moves 24% |
+| 21 | 2026-12-17 | 360 deg cameras + a small world model that forecasts where everything will be for 2 s | `camera_only.py --conditions surround_learned`, `sandbox/worldmodel/` | **balls: 43% -> 82% of tasks solved (perfect foresight: 80%)**; static rooms 88 -> 90%; 23 ms on a laptop CPU |
+| 20 | 2026-12-17 | Show Cosmos the past 0.9 s instead of one picture | `history`, `HISTORY`, `WINDOWS` (`cosmos_ft/`) | **ball in the right place 0-1 s ahead: 31% -> 72%**; 1-2 s: 39%; nothing beyond |
+| 19 | 2026-12-07 | Map that forgets moving things (keeps walls it can't see, drops balls) | `camera_only.py --forget-moving S`, `OccupancyGrid(dynamic_ttl_s)` | no effect (16 vs 16%, p = 0.83); not adopted |
 | 18 | 2026-12-07 | Probe format: does a denser probe help, or a wider view / memory? | `scripts/probe_ceiling.py` | rays don't matter (71% at 9-65 rays); 90 -> 360 deg view: 71 -> 100% |
 | 17 | 2026-12-07 | Moving obstacles: does imagining the future help when things move? (200-task benchmark) | `camera_only.py --movers N`, `sandbox/env/movers.py`, `slurm/movers_bench.sbatch` | static: no gain (42 vs 42%); balls: 16 -> 18% (n.s.); no own map 21 -> 26% (p = 0.008 vs default) |
 | 16 | 2026-12-06 | Stronger statistics (seeded benchmark, CIs, paired tests) + less weight on the current frame | `camera_only.py --tasks --now-horizon`, `compare_runs.py`, `train_student.py --blind --max-starts` | blind student much worse on rays (0.45 vs 0.29 m); Cosmos-taught ~ truth-taught at every data size |
@@ -26,6 +30,70 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 ---
 
+## 25. How good do the distances have to be?
+
+**Why:** the forecast drives on distances. Cameras alone are cheapest, so: are distances read from photos good enough?
+**Change:** `sandbox/perception/real_probe.py` (photo -> 96 distances, ResNet-34 trained on EgoWalk depth),
+`sandbox/perception/depth_scan.py` (pretrained Depth-Anything-V2, scale from the floor). For driving,
+`egowalk_replay.py --range-error E`: distances off by a fraction E, in the same direction for ~15 deg and ~0.5 s at a time.
+
+**Photos of unseen real places:** own network: median error 16.5%, half the readings within 25 cm (under 3 m), 14% of things
+closer than 2 m missed. Depth-Anything: 19.6%, 37%, 9%; without the floor trick it is unusable. A median of 16.5% is E ~ 0.25.
+
+**Real-place drives (#24) with worse distances, 110 each:**
+
+| distance error | forecast: reached (95% CI) | people hit | nothing moves: reached | people hit |
+|---|---|---|---|---|
+| 3 cm | 65% (56-74%) | 14 | 47% | 38 |
+| 5% | 56% (47-65%) | 22 | - | - |
+| 10% | 60% (51-69%) | 18 | - | - |
+| 25% (photos) | 42% (33-51%) | 30 | 49% (40-58%) | 33 |
+
+- Up to ~10% the forecast keeps most of its gain. At photo level the gain is gone: errors that drift look like motion.
+- So the real car should measure distance (2D lidar or depth cameras), and use color cameras for finding things.
+- **Pending:** the forecast retrained on such errors (`train_occ.py --range-error 0.35`), which may win some of it back.
+
+**Limits:** the error is a model of photo errors, not real photos taken from where the car drives. It includes no missed things.
+**Tests:** `tests/test_world_model.py::test_photo_like_distance_errors_have_the_asked_size_and_drift_slowly`.
+
+---
+
+## 24. Drive through real places with real people
+
+**Proposed by:** the user (2026-12-16): see Cosmos work in a real-life environment.
+**Why:** the sandbox's balls are our own invention. Driving needs more than a recorded video (the car must be able to choose
+another way), so the recordings are turned into places to drive in.
+**Change:** `sandbox/env/replay_room.py`, `scripts/egowalk_replay.py`. From 23 s of held-out EgoWalk depth video: the fixed
+things become a floor plan, and every person a disc that walks the path they really walked. The car starts where the camera
+was, is told "15 m ahead, 1 m left", and drives with the same planner, safety brake and settings as in #21. No planner
+setting was tuned on these drives. Real places are shrunk to half size, so the 1/10 car stands for a 0.8 m delivery robot at up to 2 m/s.
+**Run:** `NAME=learned_mix ARGS="--condition learned" sbatch --array=0-15 scripts/slurm/replay_run.sbatch`, then
+`python scripts/egowalk_replay.py table outputs/replay/{now,velocity,learned_mix,oracle}`
+
+**Result, 110 drives from 12 recordings on days no model was trained on:**
+
+| what the car assumes about the next 2 s | reached (95% CI) | hit a person | hit a thing | out of time |
+|---|---|---|---|---|
+| nothing moves | 47% (38-57%) | 38 | 4 | 16 |
+| plain physics (each thing keeps its measured speed) | 51% (42-60%) | 23 | 3 | 28 |
+| **learned forecast** | **65% (56-74%)** | **14** | 0 | 24 |
+| perfect foresight (the ceiling) | 74% (65-81%) | 7 | 3 | 19 |
+
+- Learned vs nothing moves: 23 drives only it solves, 3 only the other (exact McNemar p < 0.001). Drives from one recording are
+  alike, so also per recording: better in 10 of 12, worse in none; +18 points (95% CI 11-28, recordings resampled).
+- Learned vs physics: 19 vs 3 drives (p < 0.001), +15 points (6-23) per recording. Physics has to find and match things between
+  two scans and gets it wrong when people walk close together or pass behind something.
+- Training mix: sim only 57% (24 people hit), real only 58% (19), sim + real 65% (14). The winner was picked
+  with these same drives in view, so 65% is slightly flattering; the fresh sandbox tasks in #21 check that choice.
+- Even perfect foresight does not solve all: the recordings last 20 s, and these people were filmed, so they never step aside.
+
+**Limits:** a simulated car in a rebuilt place, not a real car. Recorded people don't react. Only 12 recordings,
+all filmed on foot. Distances are exact + 3 cm; what worse distances do is in #25.
+**Look:** `outputs/demo/real_places.mp4` (four drives, "nothing moves" beside the forecast, picked because they differ).
+**Tests:** `tests/test_world_model.py`.
+
+---
+
 ## 23. Typed commands
 
 **Proposed by:** the user (2026-12-17): a multipurpose RC car that carries out typed commands.
@@ -38,6 +106,42 @@ word decides). A sentence it can't parse is refused before the car moves.
 **Result:** done in 15.7 s, 0.26 m from the start, through two rolling balls, from the four pictures alone.
 **Limits:** one demo room and a regression test, not a benchmark. "follow" never finishes by itself. No pronouns, no "if".
 **Tests:** `tests/test_world_model.py::test_commands_are_parsed_or_refused`, `::test_car_carries_out_a_typed_command`.
+
+---
+
+## 22. Real people on real video: who knows where they will be?
+
+**Why:** balls in our own rooms prove little. EgoWalk (MIT licence) is 50 h of real walking video with people in it, with depth
+and the camera's position, so every method can be asked the same question: where will each person be in 1-2 s?
+**Change:** `sandbox/data/egowalk.py`, `sandbox/worldmodel/real_scans.py` (depth video -> the same flat scans as in the
+sandbox; the camera's own later scans are the labels, nobody labels anything), `train_occ.py --real`, `scripts/egowalk_eval.py`.
+8 recording days are held out from all training.
+**Run:** `ARGS="score --root $R --cases outputs/egowalk/cases200 --runs outputs/egowalk/pred200 --names base_h8 ... --occ
+occ_mix=models/occ_forecast.pt ..." sbatch scripts/slurm/egowalk.sbatch`
+**Score:** "found" = the spot where a person really is 1-2 s later is marked as taken. "Ghost" = the spot they have left is still
+marked. 258 held-out windows, 363 people who moved at least 0.4 m, 95% CIs resample windows.
+
+| method | what it sees | found 1-2 s ahead | ghost |
+|---|---|---|---|
+| stock Cosmos, one picture | color video | 13% (9-18%) | 4% |
+| stock Cosmos, 9 pictures | color video | 14% (9-19%) | 2% |
+| Cosmos fine-tuned on this footage, 9 pictures, 1,000 steps | color video | 14% (10-19%) | 4% |
+| nothing moves (repeat the last frame) | color video | 24% (17-31%) | 2% |
+| forecast trained in the sandbox only | depth | 36% (28-45%) | 27% |
+| forecast trained on real scans, one scan (control) | depth | 43% (35-52%) | 60% |
+| forecast, sandbox + real | **photos only** (#25) | 54% (44-62%) | 31% |
+| everyone keeps their speed | true tracks of each person | 61% (53-69%) | 10% |
+| **forecast, sandbox + real** | depth | **67% (59-76%)** | 31% |
+| forecast, real only | depth | 70% (61-78%) | 31% |
+| the real video / the real later scan (ceilings of the scoring) | - | 71% / 89% | 6% / 11% |
+
+- Cosmos on real people is at or below "nothing moves" so far. Position error 1-2 s ahead: fine-tuned with history 0.63 m, the
+  same model with one picture 1.27 m, stock 0.83 m, keeps-their-speed 0.23 m. History helps it here too, but the pictures
+  smear and people dissolve. 4,000 steps: pending.
+- The small forecast is about level with "everyone keeps their speed", which needs a person detector, depth and tracking that
+  work perfectly. The forecast needs none of them, but marks more floor than it should (more ghosts).
+- Sandbox-only training does not carry over to people (36%). Half an hour of training on the robot's own kind of data does it.
+
 
 ---
 
@@ -76,11 +180,52 @@ depends on the plan, so one forecast of the surroundings can serve every plan.
 - The old 90 deg car with 12 plans solved 16% of the ball tasks and 42% of the static ones (#17).
 - Cells that become occupied, unseen rooms: 88% found at 0.2 s, 64% at 2.0 s (one scan: 66%, 51%).
 - One forecast takes 23 ms on a laptop CPU (18 ms network, 5 ms input).
-CAMRESULT
+- **More training data (sandbox + real scans, the model that ships):** 82% on the same tasks, 22 collisions; perfect foresight 80%
+  (17 vs 15 tasks, p = 0.86), sandbox-only 76% (24 vs 14, p = 0.14). Static rooms 90%.
+- **Against plain physics** (cluster the scans, match them, keep their speed): physics 64%, 64 collisions; the forecast wins 46
+  tasks and loses 10 (p < 0.001).
+- **From the four pictures alone** (dense probe, no exact distances): nothing moves 44%, forecast (sandbox-only) 75%, perfect foresight 78%;
+  69 vs 8 tasks (p < 0.001). Static rooms 88% vs 87%. These are the sandbox's clean pictures; real photos: #25.
+- **Pending:** 200 new tasks (seeds 200000+), because the model was picked while looking at these 200.
 
 **Limits:** the sandbox's balls and walkers are simple and it was trained on the same kind of motion it is tested on. Real
 people: #22 and #24.
 **Tests:** `tests/test_world_model.py`.
+
+---
+
+## 20. Let Cosmos see the past (the reason it never predicted motion)
+
+**Why:** forward dynamics gave Cosmos exactly one still picture, in NVIDIA's training recipe and in diffusers alike (BUGS #22).
+No one can tell from one picture which way a ball rolls, so every earlier "does Cosmos help with moving things" result (#17)
+tested a model that was never told the answer was there.
+**Change (options; one picture stays the default):** `sandbox/dynamics/cosmos.py` (`history`), `HISTORY` and `WINDOWS` in
+`cosmos_ft/av_clip_dataset.py`: the model gets 9 frames (0.9 s) and predicts the rest. `scripts/mover_windows.py` keeps only
+windows with a moving ball in view.
+**Run:** sim: 3,000 steps on 2 GPUs starting from v4m. Score: `scripts/slurm/history_eval.sbatch`, then
+`python scripts/ball_motion.py --clip-dir outputs/cosmos/clips_movers_vis --base-seed 98000 --start-frame 8 --runs ...`
+
+**Result, share of frames in which the ball is drawn where it really goes (72 unseen clips, 95% CI over clips):**
+
+| | 0-1 s ahead | 1-2 s | 2-5 s |
+|---|---|---|---|
+| repeat the last frame | 0.21 (0.15-0.27) | 0.20 | 0.21 |
+| v4m, one picture (40,000 steps) | 0.31 (0.23-0.41) | 0.18 | 0.16 |
+| v4m, given 9 frames without retraining | 0.34 (0.25-0.43) | 0.14 | 0.18 |
+| retrained with history, shown one picture (control) | 0.36 (0.27-0.45) | 0.25 | 0.16 |
+| retrained with history, 1,000 steps | 0.58 (0.49-0.67) | 0.31 | 0.18 |
+| **retrained with history, 3,000 steps** | **0.72 (0.64-0.80)** | **0.39 (0.30-0.49)** | 0.19 |
+| the real video, through the same scorer | 0.98 | 0.89 | 0.78 |
+
+- The diagnosis was right: the same network, with the past and 3,000 steps, learned in 2 hours what 40,000 steps without the
+  past never did. The control shows it is the past frames that do it, not the extra training.
+- It knows the next second well, the one after that partly, and nothing beyond 2 s.
+- One 5 s video for one plan takes 25 s on an A5000. The small forecast of #21 takes 23 ms for all plans.
+
+**Look:** `outputs/demo/cosmos_before_after.mp4` (`scripts/cosmos_pairs.py`, the first 8 clips, not picked).
+Real people instead of balls: #22.
+**Tests:** `tests/test_world_model.py::test_allow_history_gives_the_model_all_past_frames`, `::test_training_shows_past_frames`,
+`::test_cosmos_history_must_fill_whole_latents`.
 
 ---
 

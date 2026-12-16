@@ -45,7 +45,8 @@ The model itself accepts any clean prefix.
 most of its training showed nothing moving.
 **Fix:** `cosmos.allow_history` + `DiffusersBackend.generate(past frames)` at inference; `HISTORY` and `WINDOWS` options in
 `cosmos_ft/av_clip_dataset.py` for training. One frame stays the default everywhere, so old results are comparable.
-**Verification:** results in EXPERIMENTS #20. Past frames without retraining don't help significantly.
+**Verification:** EXPERIMENTS #20. After retraining with 9 past frames, the ball is drawn where it really goes in 72% of frames
+0-1 s ahead (v4m: 31%; same retrained model shown one picture: 36%). Past frames without retraining don't help (34%).
 **Regression tests:** `tests/test_world_model.py::test_allow_history_gives_the_model_all_past_frames`,
 `::test_training_shows_past_frames`, `::test_cosmos_history_must_fill_whole_latents`.
 **Lesson:** before training a model to predict X, check that its input contains the information X depends on.

@@ -35,6 +35,8 @@ uv venv --python 3.13 .venv && uv pip install -e ".[manual,dev,learn]"   # setup
 .venv/bin/python scripts/run_mpc.py --room dead_end --model mlp      # plan with the learned model
 .venv/bin/python scripts/collect_data.py --episodes 400 --out episodes/train
 .venv/bin/python scripts/train_dynamics.py --data episodes/train --val-data episodes/val
+.venv/bin/python scripts/run_command.py "go to the red backpack" --room task_100003 --movers 2   # typed command
+# cluster: scripts/slurm/surround_bench.sbatch (balls), replay_run.sbatch (real places), egowalk.sbatch (real people)
 .venv/bin/python -m sandbox.rl.train_ppo --name lidar_map --nav-hint   # PPO baseline (+ --stuck / --reward exp_prox)
 ```
 
@@ -48,13 +50,17 @@ configs/rooms/*.yaml     room layouts: walls, named/colored objects, start, goal
 sandbox/env/             car.py (bicycle model), room.py (geometry, SDF, collision, random rooms,
                          task sampling), camera.py (raycaster), rc_env.py (gymnasium env)
 sandbox/dynamics/        base.py (THE interface), bicycle.py (ground truth), learned_state.py (MLP),
-                         train_mlp.py (training + open-loop eval)
+                         train_mlp.py (training + open-loop eval), surround.py (360 deg scans: now / velocity /
+                         learned / oracle), cosmos.py (video model; `history` = past frames it sees)
+sandbox/worldmodel/      occupancy forecast: occupancy.py (model), train_occ.py (sim data, training), real_scans.py (EgoWalk)
+sandbox/perception/      surround.py (the 256-distance scan, THE sensor hand-over point), dense_probe.py (sim pictures),
+                         real_probe.py / depth_scan.py (real photos), odometry, own map, detector
 sandbox/data/            logger.py (episode schema), dataset.py (applied commands, training windows)
 models/                  trained model weights (small npz, committed)
 sandbox/rl/              nav_env.py (RL env, reward presets, PPOAgent), train_ppo.py
 sandbox/evaluation.py    fixed eval task set + evaluate(); use it for any new agent
 outputs/                 eval tables, PPO runs (checkpoints, GIFs); git-ignored
-sandbox/goals/           schema.py (Goal), geometry.py (goal distance)
+sandbox/goals/           schema.py (Goal), geometry.py (goal distance), command.py (typed commands)
 sandbox/planner/         sampler, scorer, costmap (geodesic cost-to-go + snap_goal), mpc, safety, runner
 sandbox/viz/             rerun_viz.py (all Rerun drawing lives here), topdown.py (PIL raster)
 scripts/                 run_manual.py, run_mpc.py, evaluate.py, collect_data.py, train_dynamics.py,
