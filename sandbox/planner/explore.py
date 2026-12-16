@@ -52,7 +52,11 @@ class ExploreConfig:
 
 class ObjectSeekingAgent:
     def __init__(self, inner, probe, detector, query: str, car: CarParams, cam: CameraParams,
-                 sensors: WheelGyroSensors | None = None, config: ExploreConfig | None = None, grid_size_m=24.0):
+                 sensors: WheelGyroSensors | None = None, config: ExploreConfig | None = None, grid_size_m=24.0,
+                 surround=None):
+        """surround: a SurroundSensor (EXPERIMENTS #21). The map, the planner's observation and the goal detector then use
+        the 360 deg rig; None = the forward camera + probe, as before."""
+        self.surround = surround
         self.inner, self.probe, self.detector, self.query = inner, probe, detector, query
         self.car, self.cam = car, cam
         self.sensors = sensors or WheelGyroSensors(car)
@@ -80,6 +84,7 @@ class ObjectSeekingAgent:
         self.frontier, self.frontier_t0, self.frontier_best = None, 0.0, np.inf
         self.blacklist: list[np.ndarray] = []
         self.k, self.t = 0, 0.0
+        self.scans = []
         self.track: list[np.ndarray] = []
         self.last_detection = None
         self._last_goal = None
@@ -100,10 +105,25 @@ class ObjectSeekingAgent:
         obs = replace(obs, state=est)
         s = est.to_array()
 
+        if self.surround is not None:
+            obs = self._sense_surround(obs, s)
+            return self._decide(obs, est, s)
         rays = self.probe.outputs(np.asarray(obs.image)[None, None])[0, 0, :N_RAYS]
         origin = s[:2] + self.cam.mount_forward * np.array([np.cos(s[2]), np.sin(s[2])])
         self.grid.integrate_wedge(origin, s[2], np.radians(self.cam.hfov_deg), rays, RAY_RANGE, HIT_FRACTION,
                                   trust_m=self.cfg.trust_m, t=self.t)
+        return self._decide(obs, est, s)
+
+    def _sense_surround(self, obs, s):
+        from sandbox.perception.surround import HIT, RAY_ANGLE, RAY_ORIGIN, SCAN_RANGE, Scan, to_world
+
+        scan = Scan(self.t, s.copy(), self.surround.ranges())
+        self.scans = [c for c in self.scans if c.t > self.t - 1.0] + [scan]
+        self.grid.integrate_scan(to_world(RAY_ORIGIN, s), s[2] + RAY_ANGLE, scan.ranges, scan.ranges < HIT * SCAN_RANGE,
+                                 trust_m=SCAN_RANGE - 0.2, t=self.t)
+        return replace(obs, scans=self.scans)
+
+    def _decide(self, obs, est, s):
         self.track.append(s[:2].copy())
         from sandbox.env.car import car_discs
 
@@ -127,7 +147,17 @@ class ObjectSeekingAgent:
 
     # ------------------------------------------------------------------ pieces
     def _detect(self, image, est) -> bool:
-        dets = [d for d in self.detector(image, self.query) if d.score >= self.cfg.min_score]
+        if self.surround is not None:  # look through all four cameras, keep the best (then biggest) box
+            from sandbox.perception.surround import view_state
+
+            found = [(d.score, (d.box[2] - d.box[0]) * (d.box[3] - d.box[1]), k, d)
+                     for k, im in enumerate(self.surround.images()) for d in self.detector(im, self.query)]
+            found = sorted((f for f in found if f[0] >= self.cfg.min_score), key=lambda f: f[:2], reverse=True)
+            dets = [f[3] for f in found[:1]]
+            if found:
+                est = view_state(est.to_array(), found[0][2], self.cam.mount_forward)
+        else:
+            dets = [d for d in self.detector(image, self.query) if d.score >= self.cfg.min_score]
         self.last_detection = dets[0] if dets else None
         if not dets:
             return False

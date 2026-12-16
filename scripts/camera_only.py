@@ -9,6 +9,9 @@ Same rooms, same planner (random shooting, same candidates / horizon / replan ra
                       imagination
   camera_cosmos       camera only + Cosmos imagining each candidate's future (cluster GPU; --cosmos-model)
   camera_distilled    camera only + Cosmos's distilled student (fast, no video; --student)
+  surround_now        360 deg rig, everything assumed to stay where it is now (EXPERIMENTS #21; object goals only)
+  surround_learned    360 deg rig + the occupancy world model's forecast (--occ-model)
+  surround_oracle     360 deg rig + where the seen surfaces will really be: the ceiling of any forecast
 
 Camera-only conditions: goal = straight-line distance to the destination point (a GPS-like waypoint), collisions =
 clearance probe on frames, safety filter = probe on the current frame. No map reaches the decision.
@@ -39,7 +42,8 @@ from sandbox.planner.safety import SafetyConfig
 from sandbox.planner.sampler import SamplerConfig
 from sandbox.planner.scorer import ScoreWeights
 
-CONDITIONS = ["map_oracle", "map_straight", "camera_reactive", "camera_imagine_sim", "camera_cosmos", "camera_distilled"]
+CONDITIONS = ["map_oracle", "map_straight", "camera_reactive", "camera_imagine_sim", "camera_cosmos", "camera_distilled",
+              "surround_now", "surround_learned", "surround_oracle"]
 CAMERA_WEIGHTS = dict(collision_source="probe", goal_source="euclidean")
 
 
@@ -164,6 +168,8 @@ def make_detector(kind: str):
 
 
 def build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng, detector=None, query=None):
+    if cond.startswith("surround"):
+        return build_surround_agent(cond, env, car, args, rng, detector, query or args.query)
     agent = _build_agent(cond, env, car, probe, args, rng)
     if args.goal == "object" and cond.startswith("camera"):
         from sandbox.perception.odometry import WheelGyroSensors
@@ -175,6 +181,48 @@ def build_agent(cond: str, env: RCCarEnv, car: CarParams, probe, args, rng, dete
                             if args.own_map != "off" else "reverse", forget_moving_s=args.forget_moving)
         return ObjectSeekingAgent(agent, probe, detector, query or args.query, car, COSMOS_CAMERA,
                                   sensors=WheelGyroSensors(car, seed=args.seed), config=cfg)
+    return agent
+
+
+def build_surround_agent(cond, env, car, args, rng, detector, query):
+    """EXPERIMENTS #21. Same planner, scorer, goal logic and odometry as the camera conditions; only the sensing (360 deg
+    scans) and the forecast change."""
+    from sandbox.dynamics.surround import SurroundDynamics
+    from sandbox.perception.odometry import WheelGyroSensors
+    from sandbox.perception.surround import SurroundSensor, hit_points, Scan
+    from sandbox.planner.explore import ExploreConfig, ObjectSeekingAgent
+
+    dense = None
+    if args.scan == "probe":
+        from sandbox.perception.dense_probe import DenseProbe
+
+        dense = DenseProbe(args.dense_probe)
+    sensor = SurroundSensor(env, COSMOS_CAMERA, dense, args.scan_noise, np.random.default_rng(args.seed + 5))
+    forecaster, oracle = None, None
+    if cond == "surround_learned":
+        from sandbox.worldmodel.occupancy import OccupancyForecaster
+
+        forecaster = OccupancyForecaster(args.occ_model)
+    if cond == "surround_oracle":
+        def oracle(pts, dt):
+            """Points on a ball move with the ball. pts are in the car's odometry frame, the room is in the true one."""
+            out = pts.copy()
+            est = agent.scans[-1]
+            true = env.car.state.to_array()
+            tp = hit_points(Scan(est.t, true, est.ranges))
+            a = est.state[2] - true[2]
+            R = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+            for m in getattr(env.room, "movers", []):
+                on = np.linalg.norm(tp - m.center(env.t), axis=-1) < m.radius + 0.1
+                out[on] += R @ (m.center(env.t + dt) - m.center(env.t))
+            return out
+    model = SurroundDynamics(cond.split("_")[1], forecaster, car, oracle=oracle)
+    mpc = MPCConfig(method="random", delay_steps=car.delay_steps,
+                    sampler=SamplerConfig(n_candidates=args.candidates, horizon=args.horizon))
+    inner = Agent(env, model, mpc, ScoreWeights(**CAMERA_WEIGHTS), SafetyConfig(clearance_source="scan", lookahead_steps=4),
+                  rng=rng, replan_every=args.replan_every, safety_model=BicycleDynamics(car))
+    agent = ObjectSeekingAgent(inner, None, detector, query, car, COSMOS_CAMERA,
+                               sensors=WheelGyroSensors(car, seed=args.seed), config=ExploreConfig(), surround=sensor)
     return agent
 
 
@@ -241,6 +289,11 @@ def main():
     ap.add_argument("--tasks", type=int, default=0,
                     help="seeded benchmark: N random rooms with the red backpack (overrides --rooms; implies --goal object)")
     ap.add_argument("--task-seed", type=int, default=TASK_SEED)
+    ap.add_argument("--scan", choices=["exact", "probe"], default="exact",
+                    help="surround conditions: true distances (+ --scan-noise), or the dense probe on rendered pictures")
+    ap.add_argument("--scan-noise", type=float, default=0.03, help="std (m) of the exact scan's range noise")
+    ap.add_argument("--dense-probe", default="models/dense_probe.pt")
+    ap.add_argument("--occ-model", default="models/occ_forecast.pt")
     ap.add_argument("--student", default="models/student_v2_teacher.pt",
                     help="camera_distilled: the distilled student checkpoint (EXPERIMENTS #15)")
     ap.add_argument("--cosmos-steps", type=int, default=30,
@@ -296,7 +349,8 @@ def main():
                                                spec.object(TARGET).center, n=args.movers)
             else:
                 spec = object_goal_room(room) if args.goal == "object" else room
-            env = RCCarEnv(spec, car_params=car, camera_params=COSMOS_CAMERA, max_steps=int(args.seconds / car.dt))
+            env = RCCarEnv(spec, car_params=car, camera_params=COSMOS_CAMERA, max_steps=int(args.seconds / car.dt),
+                           use_camera=not (cond.startswith("surround") and not (args.video or args.rerun)))
             if args.room_dir:
                 env.camera = cam
             env.reset(seed=args.seed)

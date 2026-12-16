@@ -25,6 +25,8 @@ class Observation:
     # car too (it's what we sent, shifted by the actuation delay). Learned models use it to
     # infer actuator lag; `predict(actions)` then means "apply these starting now".
     action_history: np.ndarray | None = None
+    # Surround range scans of the last ~1 s, oldest first (sandbox/perception/surround.py `Scan`), if the car has them.
+    scans: list | None = None
 
 
 @dataclass

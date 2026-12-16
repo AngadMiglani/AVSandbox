@@ -32,6 +32,7 @@ class OccupancyGrid:
         self.t = 0.0
         self.last_free = np.full((self.n, self.n), -np.inf)  # when each cell was last seen empty
         self.dyn_until = np.full((self.n, self.n), -np.inf)  # moving-obstacle layer: occupied until this time
+        self.visible_now: np.ndarray | None = None  # integrate_scan: cells the latest scan looked at
 
     # ------------------------------------------------------------------ geometry
     def cell(self, xy) -> np.ndarray:
@@ -116,6 +117,30 @@ class OccupancyGrid:
                     sub_h.append(False)
         self.integrate_rays(origin, sub_a, sub_r, sub_h, max_range, t)
 
+    def integrate_scan(self, origins, angles, ranges, hits, trust_m: float, t: float | None = None):
+        """A dense scan (one origin per ray, world frame) in one go: same log-odds update as integrate_rays, without the
+        per-ray loop. Also records which cells this scan looked at (`visible_now`): there the map's memory is out of date
+        by definition, so a planner with a current view should only use memory elsewhere (EXPERIMENTS #21)."""
+        if t is not None:
+            self.t = float(t)
+        origins, angles, ranges = (np.asarray(v, float) for v in (origins, angles, ranges))
+        hits = np.asarray(hits, bool) & (ranges <= trust_m)
+        r = np.minimum(ranges, trust_m)
+        d = np.stack([np.cos(angles), np.sin(angles)], -1)
+        ts = np.arange(0.0, trust_m, self.res / 2)
+        ray, k = np.nonzero(ts[None] < (r - self.res)[:, None])
+        free = np.zeros_like(self.seen)
+        ij = self.cell(origins[ray] + ts[k][:, None] * d[ray])
+        free[ij[:, 0], ij[:, 1]] = True
+        hit = np.zeros_like(self.seen)
+        ij = self.cell((origins + r[:, None] * d)[hits])
+        hit[ij[:, 0], ij[:, 1]] = True
+        free &= ~hit
+        self.seen |= free | hit
+        self.last_free[free] = self.t
+        self.logodds = np.clip(self.logodds + np.where(hit, L_OCC, np.where(free, L_FREE, 0.0)), L_MIN, L_MAX)
+        self.visible_now = free | hit
+
     def mark_driven(self, centers, radius: float):
         """Cells under the car's own disc cover: it has been there, so they are known free (incl. behind the camera)."""
         for c in np.atleast_2d(centers):
@@ -129,7 +154,10 @@ class OccupancyGrid:
     def clearance_fields(self) -> tuple[np.ndarray, np.ndarray]:
         """Distance (m) from each cell to the nearest known obstacle, and to the nearest unseen cell (for reversing,
         where the forward camera can't look)."""
-        d_occ = ndimage.distance_transform_edt(~self.occupied) * self.res
+        occ = self.occupied
+        if self.visible_now is not None:  # memory only where the current scan can't see
+            occ = occ & ~ndimage.binary_dilation(self.visible_now, iterations=2)
+        d_occ = (ndimage.distance_transform_edt(~occ) if occ.any() else np.full(occ.shape, float(self.n))) * self.res
         d_unseen = ndimage.distance_transform_edt(self.seen) * self.res
         return d_occ, d_unseen
 

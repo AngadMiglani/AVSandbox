@@ -24,6 +24,7 @@ class SafetyConfig:
     # "map": predict the next few steps and check them against the room (default). "probe": no map; brake
     # when the clearance probe on the *current* camera frame says the front is within probe_stop_m of
     # something (a bumper-sensor-like check; EXPERIMENTS #9).
+    # "scan": like "map", but against the surfaces in the current surround scan (obs.scans; EXPERIMENTS #21), both ways.
     clearance_source: str = "map"
     probe_stop_m: float = 0.05
     # BUGS #19: also require the probe's 9 rays to put an obstacle within this distance of the car's front outline
@@ -61,10 +62,23 @@ class SafetyFilter:
         states = self.model.predict(obs, seq).states
         if states is None:
             return False  # can't check without state predictions
+        dist = self.room.sdf
+        if self.cfg.clearance_source == "scan":
+            from scipy.spatial import cKDTree
+
+            from sandbox.perception.surround import hit_points
+
+            pts = hit_points(obs.scans[-1])
+            if len(pts) == 0:
+                return False
+            tree = cKDTree(pts)
+
+            def dist(c):
+                return tree.query(c)[0]
         centers, r = car_discs(states[0], self.car)
-        predicted = float((self.room.sdf(centers) - r).min())
+        predicted = float((dist(centers) - r).min())
         c0, r0 = car_discs(obs.state.to_array(), self.car)
-        current = float((self.room.sdf(c0) - r0).min())
+        current = float((dist(c0) - r0).min())
         # Only intervene if the action gets us into trouble *and* makes it worse; otherwise a car
         # already inside the (conservative) margin could never move away again.
         return predicted < self.cfg.margin and predicted < current - 1e-6
