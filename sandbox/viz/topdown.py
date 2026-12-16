@@ -52,7 +52,8 @@ class TopDownRenderer:
         d = ImageDraw.Draw(img)
         for m in getattr(self.room, "movers", []):  # moving obstacles (EXPERIMENTS #17): ball + its track
             t = self.room.t
-            d.line([tuple(self.to_px(m.a)), tuple(self.to_px(m.b))], fill=(180, 180, 200), width=1)
+            if hasattr(m, "a"):
+                d.line([tuple(self.to_px(m.a)), tuple(self.to_px(m.b))], fill=(180, 180, 200), width=1)
             c, r = self.to_px(m.center(t)), max(m.radius * self.s, 2)
             d.ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r], fill=COLORS[m.color], outline=(60, 60, 60))
         if paths:

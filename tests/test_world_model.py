@@ -224,3 +224,14 @@ def test_people_score_truth_still_and_constant_velocity():
     res = summarize({"a": rows}, 0.4)["1-2 s"]
     assert res["real"]["follows"] == res["constant velocity"]["follows"] == 1 and res["still"]["follows"] == 0
     assert res["real"]["error_m"] < 0.02
+
+
+def test_car_carries_out_a_typed_command():
+    """Drive to the backpack, wait, come back, in a static task room; nothing but the command is given."""
+    import subprocess
+
+    r = subprocess.run([sys.executable, "scripts/run_command.py", "go to the red backpack, wait 1 second, then come back",
+                        "--room", "task_100003", "--condition", "surround_now", "--scan", "exact"],
+                       cwd=Path(__file__).parents[1], capture_output=True, text=True)
+    assert r.returncode == 0 and "waiting 1 s" in r.stdout and "done in" in r.stdout, r.stdout + r.stderr[-2000:]
+    assert float(r.stdout.split("; ")[1].split(" m")[0]) < 0.4

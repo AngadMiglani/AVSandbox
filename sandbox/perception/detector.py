@@ -61,9 +61,12 @@ class ColorDetector:
     def __call__(self, image: np.ndarray, query: str = "") -> list[Detection]:
         from scipy import ndimage
 
+        named = [c for c in COLORS if c in query.lower().split()]  # "find the blue box" (typed commands)
+        rgb = np.asarray(COLORS[named[0]], float) if named else None
+        chroma = self.chroma if rgb is None else rgb / rgb.sum()
         img = np.asarray(image, float)
         s = img.sum(-1, keepdims=True)
-        mask = (np.abs(img / np.maximum(s, 1.0) - self.chroma).max(-1) < self.tol) & (s[..., 0] > 60)
+        mask = (np.abs(img / np.maximum(s, 1.0) - chroma).max(-1) < self.tol) & (s[..., 0] > 60)
         labels, n = ndimage.label(mask)
         if n == 0:
             return []
