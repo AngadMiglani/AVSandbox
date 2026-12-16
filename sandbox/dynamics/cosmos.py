@@ -97,6 +97,33 @@ class SimRenderBackend:
         return np.stack(frames)
 
 
+def allow_history(pipeline_cls):
+    """Let diffusers' forward dynamics see several past frames (BUGS #22, EXPERIMENTS #20).
+
+    The pipeline hard-codes "latent frame 0 is given, the rest is generated": one still image, so how fast anything
+    moves is unknowable. The model itself takes any clean prefix (the denoising loop reads the condition mask), so this
+    re-compiles `prepare_latents` with that one line reading `pipe.history_latents` (default 1 = the old behavior).
+    Latent 0 is one frame and each further latent is 4 frames: n latents = 4 (n - 1) + 1 real frames."""
+    import inspect
+    import sys
+    import textwrap
+
+    if getattr(pipeline_cls, "_history_patched", False):
+        return
+    old = ("vision_condition_frames = [0]\n"
+           "                action_condition_frames = list(range(action.chunk_size))")
+    new = old.replace("[0]", "list(range(getattr(self, 'history_latents', 1)))")
+    src = inspect.getsource(pipeline_cls.prepare_latents)
+    # getsource keeps the method's own 4-space indent, so `old` matches as written in the file
+    if src.count(old) != 1:
+        raise RuntimeError("diffusers' prepare_latents changed: can't add history frames (docs/COSMOS.md)")
+    scope: dict = {}
+    exec(compile(textwrap.dedent(src.replace(old, new)), "<cosmos history patch>", "exec"),
+         sys.modules[pipeline_cls.__module__].__dict__, scope)
+    pipeline_cls.prepare_latents = scope["prepare_latents"]
+    pipeline_cls._history_patched = True
+
+
 class DiffusersBackend:
     """Cosmos3 forward dynamics through diffusers (docs/COSMOS.md). Loads the model on first use."""
 
@@ -117,24 +144,33 @@ class DiffusersBackend:
         pipe = Cosmos3OmniPipeline.from_pretrained(self.model, torch_dtype=torch.bfloat16, safety_checker=None,
                                                    enable_safety_checker=False)
         pipe.to("cuda")
+        allow_history(type(pipe))
         pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config, flow_shift=self.flow_shift,
                                                              use_karras_sigmas=False)
         self.pipe = pipe
         return pipe
 
     def generate(self, image: np.ndarray, av_actions: np.ndarray, seed: int = 0) -> np.ndarray:
+        """image: the current frame (H, W, 3), or the last 4 n + 1 frames (4 n + 1, H, W, 3), oldest first, with
+        av_actions then starting at the oldest frame (the motion already driven, then the plan). The returned video
+        starts at the oldest frame too."""
         import torch
         from diffusers import CosmosActionCondition
         from PIL import Image
 
+        image = np.asarray(image, dtype=np.uint8)
+        past = image if image.ndim == 4 else image[None]
+        if len(past) % 4 != 1:
+            raise ValueError(f"history must be 4 n + 1 frames (one per latent), got {len(past)}")
         pipe = self.pipe or self.load()
+        pipe.history_latents = (len(past) - 1) // 4 + 1
         t0 = time.perf_counter()
         out = pipe(
             prompt=self.prompt,
             action=CosmosActionCondition(mode="forward_dynamics", chunk_size=len(av_actions), domain_name="av",
                                          resolution_tier=self.resolution_tier, view_point="ego_view",
                                          raw_actions=torch.as_tensor(av_actions, dtype=torch.float32),
-                                         image=Image.fromarray(np.asarray(image, dtype=np.uint8))),
+                                         video=[Image.fromarray(f) for f in past]),
             fps=self.fps, num_inference_steps=self.steps, guidance_scale=self.guidance, use_system_prompt=False,
             generator=torch.Generator(device="cuda").manual_seed(seed),
         )

@@ -63,7 +63,15 @@ def main():
     ap.add_argument("--out", default="outputs/cosmos/zero_shot")
     ap.add_argument("--save-pred", action="store_true",
                     help="also save the predicted frames (<out>/pred_<seed>.npz) for scripts/ball_eval.py")
+    ap.add_argument("--start-frame", type=int, default=0,
+                    help="predict from this frame on (frames before it are only available as history)")
+    ap.add_argument("--history", type=int, default=0,
+                    help="past frames shown to the model besides the current one (a multiple of 4, <= start frame; "
+                         "EXPERIMENTS #20); 0 = one still image, as before")
+    ap.add_argument("--shard", default="0/1", help="i/n: only every n-th clip, starting at i (Slurm arrays)")
     args = ap.parse_args()
+    if args.history % 4 or args.history > args.start_frame:
+        ap.error("--history must be a multiple of 4 and at most --start-frame")
 
     out = Path(args.out)
     t0 = time.perf_counter()
@@ -76,6 +84,8 @@ def main():
     else:
         clips = load_or_make_clips(clip_dir, args.clips,
                                    seeds=held_out_random_seeds(args.clips) if args.held_out else None)
+    si, sn = map(int, args.shard.split("/"))
+    clips = clips[si::sn]
     print(f"{len(clips)} clips ready in {time.perf_counter() - t0:.0f}s ({clips[0].frames.shape[1:3]} px)")
     backend = DiffusersBackend(args.model, steps=args.steps) if args.backend == "diffusers" else None
 
@@ -85,13 +95,17 @@ def main():
         if args.backend == "sim":
             backend = SimRenderBackend(clip_task(clip.seed).room, world_scale=args.world_scale)
             backend.state0 = clip.states[0]
-        pred = backend.generate(clip.frames[0], pad_chunk(av), seed=i)[: len(clip.frames)]
+        S, H = args.start_frame, args.history
+        first = S - H  # the first frame the model is shown
+        context = clip.frames[first: S + 1] if H else clip.frames[S]
+        pred = backend.generate(context, pad_chunk(av[first:]), seed=i)[: len(clip.frames) - first]
         if pred.shape[1:3] != clip.frames.shape[1:3]:  # model canvas differs: compare at the real size
             pred = np.stack([np.asarray(Image.fromarray(f).resize(clip.frames.shape[2:0:-1])) for f in pred])
+        pred = np.concatenate([clip.frames[: S + 1], pred[H + 1:]])  # aligned with the clip; real up to the start frame
         real = clip.frames
-        per_frame = [dict(t=k / AV_FPS, psnr=psnr(pred[k], real[k]), psnr_small=psnr(small(pred[k]), small(real[k])),
-                          frozen=psnr(real[0], real[k]), frozen_small=psnr(small(real[0]), small(real[k])))
-                     for k in range(1, len(real))]
+        per_frame = [dict(t=(k - S) / AV_FPS, psnr=psnr(pred[k], real[k]), psnr_small=psnr(small(pred[k]), small(real[k])),
+                          frozen=psnr(real[S], real[k]), frozen_small=psnr(small(real[S]), small(real[k])))
+                     for k in range(S + 1, len(real))]
         gen_s = getattr(backend, "last_seconds", 0.0)
         rows.append(dict(clip=clip.seed, room=clip.room, gen_seconds=gen_s, frames=per_frame))
         side_by_side_gif(real, pred, out / f"clip_{clip.seed}.gif", f"{clip.room} #{clip.seed}")
@@ -112,7 +126,7 @@ def main():
     except ImportError:
         pass
     out.mkdir(parents=True, exist_ok=True)
-    (out / "results.json").write_text(json.dumps(summary, indent=1, default=float))
+    (out / ("results.json" if sn == 1 else f"results_{si}.json")).write_text(json.dumps(summary, indent=1, default=float))
 
     def mean_at(key, s):
         vals = [r["frames"][int(s * AV_FPS) - 1][key] for r in rows if len(r["frames"]) >= int(s * AV_FPS)]
