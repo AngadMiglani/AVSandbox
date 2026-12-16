@@ -139,11 +139,13 @@ def predict(args):
         print(f.stem, v.shape, f"{backend.last_seconds:.0f} s", flush=True)
 
 
-def follow_box(start, boxes, lost_after=4):
-    """Follow one person through detections, frame by frame, starting from the last real box."""
+def follow_box(start, boxes, pan, lost_after=4):
+    """Follow one person through detections, frame by frame, starting from the last real box. pan: how far (px) a person
+    standing still would shift in each frame because the camera moves (its path is given, so every model knows it)."""
     cur, gap, out = np.asarray(start[:4], float), 0, []
-    for bs in boxes:
+    for bs, dx in zip(boxes, pan):
         gap += 1
+        cur = cur + [dx, 0, dx, 0]
         best, cost = None, 1e9
         for b in bs:
             h0, h1 = cur[3] - cur[1], b[3] - b[1]
@@ -184,13 +186,16 @@ def score_case(d, videos, det):
         u = lambda P: np.array([project(poses[NOW + 1 + k], p, K_COSMOS)[0][0] for k, p in enumerate(P)])  # noqa: E731
         u_still, u_true = u(guess["still"]), (box[fut, 0] + box[fut, 2]) / 2
         shift = u_true - u_still
+        cut = lambda b: (b[..., 0] < 5) | (b[..., 2] > 827)  # noqa: E731  (half out of the picture: its middle is meaningless)
+        shift = np.where(cut(box[fut]) | cut(box[NOW]), np.nan, shift)
+        pan = np.clip(np.diff(u_still, prepend=uv_now[0]), -200, 200)
         row = dict(shift=shift, speed=float(np.linalg.norm(vel[:2])), z=float(z_now), h={}, err={})
         for name, P in guess.items():
             row["h"][name] = (u(P) - u_still) / shift
             row["err"][name] = np.linalg.norm((P - pos[fut])[:, :2], axis=1)
         whole = box[NOW][3] < 472 and box[NOW][1] > 4
         for name, b in boxes.items():
-            fb = follow_box(box[NOW], b)
+            fb = follow_box(box[NOW], b, np.zeros_like(pan) if name == "repeat last frame" else pan)
             row["h"][name] = ((fb[:, 0] + fb[:, 2]) / 2 - u_still) / shift
             g = ground(fb, z_now, box[NOW][3] - box[NOW][1], poses[fut])
             row["err"][name] = np.linalg.norm((g - pos[fut])[:, :2], axis=1) if whole else np.full(len(fb), np.nan)
@@ -247,7 +252,7 @@ def score(args):
         cells = []
         for b in BINS:
             r = res[b][n]
-            cells.append(f"{r['follows']:.2f} [{r['ci'][0]:.2f}-{r['ci'][1]:.2f}] | " +
+            cells.append(f"{r['follows']:.2f} [{r['ci'][0]:.2f}-{r['ci'][1]:.2f}] (n={r['n']}) | " +
                          (f"{r['error_m']:.2f} m" if r["error_m"] is not None else "-"))
         lines.append(f"| {n} | " + " | ".join(cells) + " |")
     args.out.parent.mkdir(parents=True, exist_ok=True)
