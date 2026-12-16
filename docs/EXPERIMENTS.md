@@ -6,6 +6,8 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
+| 23 | 2026-12-17 | Typed commands: "go to the red backpack, wait 3 seconds, then come back" | `scripts/run_command.py`, `sandbox/goals/command.py` | works in the sandbox; refuses what it doesn't understand |
+| 21 | 2026-12-17 | 360 deg cameras + a small world model that forecasts where everything will be for 2 s | `camera_only.py --conditions surround_learned`, `sandbox/worldmodel/` | **balls: 43% -> 76% of tasks solved (perfect foresight: 80%)**; static rooms 88 -> 90%; 23 ms on a laptop CPU |
 | 19 | 2026-12-07 | Map that forgets moving things (keeps walls it can't see, drops balls) | `camera_only.py --forget-moving S`, `OccupancyGrid(dynamic_ttl_s)` | running (200 tasks) |
 | 18 | 2026-12-07 | Probe format: does a denser probe help, or a wider view / memory? | `scripts/probe_ceiling.py` | rays don't matter (71% at 9-65 rays); 90 -> 360 deg view: 71 -> 100% |
 | 17 | 2026-12-07 | Moving obstacles: does imagining the future help when things move? (200-task benchmark) | `camera_only.py --movers N`, `sandbox/env/movers.py`, `slurm/movers_bench.sbatch` | static: no gain (42 vs 42%); balls: 16 -> 18% (n.s.); no own map 21 -> 26% (p = 0.008 vs default) |
@@ -21,6 +23,64 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 | 3 | 2026-11-30 | PPO reward: exponential no-progress penalty + car-outline-to-wall clearance penalty | `train_ppo.py --reward exp_prox` | measured: 52% -> 76%, timeouts 28% -> 4% |
 | 2 | 2026-11-30 | PPO reward: penalize lingering without progress, + stuck timer input | `train_ppo.py --stuck` | measured: 52% -> 64%, doorway 9 -> 20 of 31 |
 | 1 | 2026-11-30 | PPO epsilon-greedy: random bursts so the greedy policy can't stay wedged | `--epsilon`, `ppo:<zip>@<eps>` | measured: no real gain |
+
+---
+
+## 23. Typed commands
+
+**Proposed by:** the user (2026-12-17): a multipurpose RC car that carries out typed commands.
+**Change:** `sandbox/goals/command.py` splits a sentence into steps (go to / find / follow a thing, come back, wait, forward /
+back N metres) and runs them one after the other with the existing search, own map, MPC and safety brake. Whatever follows
+the verb is the object's description and goes unchanged to the detector (OWLv2 on real pictures; in the sandbox the colour
+word decides). A sentence it can't parse is refused before the car moves.
+**Run:** `python scripts/run_command.py "go to the red backpack, wait 2 seconds, then come back" --room task_100003 --movers 2
+--video outputs/demo/cmd_movers.mp4`
+**Result:** done in 15.7 s, 0.26 m from the start, through two rolling balls, from the four pictures alone.
+**Limits:** one demo room and a regression test, not a benchmark. "follow" never finishes by itself. No pronouns, no "if".
+**Tests:** `tests/test_world_model.py::test_commands_are_parsed_or_refused`, `::test_car_carries_out_a_typed_command`.
+
+---
+
+## 21. See all around, and forecast where everything will be
+
+**Proposed by:** the user (2026-12-16/17): a 360 deg camera or similar, distillation, and world models that generalize.
+**Why:** #18 showed a quarter of the crashes are outside the 90 deg view, and #17 that even perfect imagination barely helped
+a car that sees only ahead and weighs 12 plans. A video model also needs one video per plan; but what *else* moves hardly
+depends on the plan, so one forecast of the surroundings can serve every plan.
+**Change (options, defaults unchanged):**
+- Four 90 deg cameras read as 256 distances (`sandbox/perception/surround.py`): exact + 3 cm noise, or from the rendered
+  pictures with the new dense probe (`dense_probe.py`: picture -> 64 distances, 1.2 cm mean error on unseen rooms).
+- Occupancy world model (`sandbox/worldmodel/`): the last 0.8 s of scans in, the chance that each 5 cm cell is occupied at
+  0.2 ... 2.0 s out; 1.5 M parameters. Its labels are the car's own later scans, so a real car makes its own training data by
+  driving. Trained on 40,000 simulated drives with balls and wandering walkers, in 50 min on one A5000.
+- The planner, scorer and goal logic are untouched; only `DynamicsModel.predict` changes. 96 plans instead of 12, replanned
+  every 0.2 s (cheap now: no video per plan).
+
+**Run:** `RUN=movers/surround_learned_c96 COND=surround_learned ARGS="--movers 2 --candidates 96 --replan-every 4" sbatch
+--array=0-9 scripts/slurm/surround_bench.sbatch` (and surround_now / surround_oracle; `--scan probe` for pictures only).
+
+**Result, the same 200 tasks with two crossing balls, distances exact + 3 cm noise:**
+
+| what the car assumes about the next 2 s | solved (95% CI) | collisions | timeouts |
+|---|---|---|---|
+| nothing moves | 43% (36-50%) | 108 | 6 |
+| learned forecast, trained on ONE scan (control) | 42% (36-49%) | 107 | 8 |
+| **learned forecast, 0.8 s of scans** | **76% (70-82%)** | 35 | 12 |
+| perfect foresight (the ceiling) | 80% (74-85%) | 28 | 11 |
+
+- Learned vs "nothing moves": 79 tasks only it solves, 12 only the other (exact McNemar p < 0.001). Not distinguishable from
+  perfect foresight (20 vs 28, p = 0.31).
+- The control has the same network, data and training time but sees a single scan: no gain at all. The whole effect is knowing
+  how things *move*, which is exactly what Cosmos was never shown (BUGS #22).
+- Static rooms: 90% vs 88% (6 vs 3 tasks, p = 0.51), 1 vs 5 collisions. It costs nothing when nothing moves.
+- The old 90 deg car with 12 plans solved 16% of the ball tasks and 42% of the static ones (#17).
+- Cells that become occupied, unseen rooms: 88% found at 0.2 s, 64% at 2.0 s (one scan: 66%, 51%).
+- One forecast takes 23 ms on a laptop CPU (18 ms network, 5 ms input).
+CAMRESULT
+
+**Limits:** the sandbox's balls and walkers are simple and it was trained on the same kind of motion it is tested on. Real
+people: #22 and #24.
+**Tests:** `tests/test_world_model.py`.
 
 ---
 
