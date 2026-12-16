@@ -69,14 +69,29 @@ def view_state(state: np.ndarray, k: int, mount_forward: float) -> np.ndarray:
     return s
 
 
+SCALE_ERROR_S, WAVES = 0.5, 12  # distances read from photos are wrong for ~0.5 s and ~15 deg at a time
+
+
+def next_waves(waves: np.ndarray | None, dt: float, rng) -> np.ndarray:
+    """(2, WAVES) random wave heights dt seconds later (None: a fresh draw)."""
+    new = rng.normal(size=(2, WAVES))
+    if waves is None:
+        return new
+    keep = np.exp(-dt / SCALE_ERROR_S)
+    return keep * waves + np.sqrt(1 - keep**2) * new
+
+
+def wave_error(waves: np.ndarray, angles: np.ndarray) -> np.ndarray:
+    """(R,) unit-variance error, smooth over the ray angles."""
+    k = np.arange(1, WAVES + 1)[:, None] * angles
+    return (waves[0] @ np.cos(k) + waves[1] @ np.sin(k)) / np.sqrt(WAVES)
+
+
 class SurroundSensor:
     """Simulated rig on the car in `env`. mode "exact": true distances (+ noise_m); "probe": the dense probe reads the
     four rendered pictures (camera only). `images()` are the pictures, for the goal detector.
     scale_error: also be wrong by this fraction (one sigma), the way depth read from photos is: whole objects too near or
     too far, drifting over about SCALE_ERROR_S seconds, instead of independent noise on each ray (EXPERIMENTS #25)."""
-
-    SCALE_ERROR_S = 0.5
-    WAVES = 12  # the error changes over about 15 deg
 
     def __init__(self, env, cam_params, dense_probe=None, noise_m: float = 0.0, rng=None, scale_error: float = 0.0):
         from sandbox.env.camera import Camera
@@ -109,14 +124,7 @@ class SurroundSensor:
         return np.clip(r, 0.0, SCAN_RANGE)
 
     def _drift(self) -> np.ndarray:
-        """(256,) unit-variance error, smooth over angle and over time."""
-        new = self.rng.normal(size=(2, self.WAVES))
         dt = self.env.t - self._waves_t
-        if self._waves is None or dt < 0:  # first scan, or a new episode
-            self._waves = new
-        else:
-            keep = np.exp(-dt / self.SCALE_ERROR_S)
-            self._waves = keep * self._waves + np.sqrt(1 - keep**2) * new
+        self._waves = next_waves(self._waves if dt >= 0 else None, dt, self.rng)  # dt < 0: a new episode
         self._waves_t = self.env.t
-        k = np.arange(1, self.WAVES + 1)[:, None] * RAY_ANGLE
-        return (self._waves[0] @ np.cos(k) + self._waves[1] @ np.sin(k)) / np.sqrt(self.WAVES)
+        return wave_error(self._waves, RAY_ANGLE)

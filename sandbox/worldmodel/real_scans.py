@@ -84,8 +84,9 @@ class RealSequences:
     """The same samples as train_occ.Sequences, from real scans."""
 
     def __init__(self, folder: str | Path, heldout: bool, train: bool, history: int = PAST, stride: int = 2,
-                 limit: int | None = None):
+                 limit: int | None = None, range_error: float = 0.0):
         self.r, self.s, self.index, self.train, self.history = [], [], [], train, history
+        self.range_error = range_error
         for f in sorted(Path(folder).glob("*.npz")):
             if (f.stem[:10] in HELDOUT_DAYS) != heldout:
                 continue
@@ -102,22 +103,28 @@ class RealSequences:
 
     def __getitem__(self, i):
         j, k = self.index[i]
-        x, y, now = sample(self.r[j], self.s[j], k, self.history)
+        x, y, now = sample(self.r[j], self.s[j], k, self.history, self.range_error)
         if self.train and np.random.default_rng().random() < 0.5:      # left-right mirror: the second grid axis is "left"
             x, y, now = x[..., ::-1].copy(), y[..., ::-1].copy(), now[..., ::-1].copy()
         return x, y, now
 
 
-def sample(R: np.ndarray, S: np.ndarray, k: int, history: int = PAST):
+def sample(R: np.ndarray, S: np.ndarray, k: int, history: int = PAST, range_error: float = 0.0):
+    """range_error: the input scans (never the labels) are wrong by up to this fraction, see train_occ.photo_errors."""
     frame = S[k]
     slots = FRAME_OF_SLOT[[max(i, PAST - history) for i in range(PAST)]]
-    x = np.concatenate([rasterize(R[k + o], S[k + o], frame, GEOMETRY) for o in slots])
+    seen = R[k - 4:k + 1]
+    if range_error:
+        from sandbox.worldmodel.train_occ import photo_errors
+
+        seen = photo_errors(seen, ANGLES, 0.2, range_error, np.random.default_rng())
+    x = np.concatenate([rasterize(seen[4 + o], S[k + o], frame, GEOMETRY) for o in slots])
     y = np.full((len(FUTURE), N, N), 2, np.uint8)
     for f, o in enumerate(FRAME_OF_FUTURE):
         if k + o < len(R):
             h, e = rasterize(R[k + o], S[k + o], frame, GEOMETRY)
             y[f][e > 0], y[f][h > 0] = 0, 1
-    return x, y, x[-2:].copy()
+    return x, y, rasterize(R[k], S[k], frame, GEOMETRY)
 
 
 def main():

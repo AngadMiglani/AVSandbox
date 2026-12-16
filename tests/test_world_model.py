@@ -261,6 +261,7 @@ def test_photo_like_distance_errors_have_the_asked_size_and_drift_slowly():
     from types import SimpleNamespace
 
     from sandbox.perception.surround import SurroundSensor
+    from sandbox.worldmodel.train_occ import photo_errors
 
     s = SurroundSensor.__new__(SurroundSensor)
     s.env, s.rng, s._waves, s._waves_t = SimpleNamespace(t=0.0), np.random.default_rng(0), None, 0.0
@@ -272,3 +273,6 @@ def test_photo_like_distance_errors_have_the_asked_size_and_drift_slowly():
     assert abs(g.std() - 1) < 0.1
     assert np.mean(g[1:] * g[:-1]) > 0.7  # the next scan is wrong in the same way
     assert abs(np.mean(g[20:] * g[:-20])) < 0.15  # 2 s later it is not
+    scans = np.tile([1.0, 2.0, 4.0, 0.0], (9, 1))  # two surfaces, nothing in range, no reading
+    out = photo_errors(scans, np.linspace(0, 3, 4), 0.1, 0.25, np.random.default_rng(0))
+    assert (out[:, 2:] == scans[:, 2:]).all() and (out[:, :2] != scans[:, :2]).all()

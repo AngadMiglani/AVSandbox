@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from sandbox.env.car import STATE_DIM, CarParams, bicycle_step
-from sandbox.perception.surround import RAY_ANGLE, RIG, SCAN_RANGE, VIEW_ANGLES, to_world
+from sandbox.perception.surround import RAY_ANGLE, RIG, SCAN_RANGE, VIEW_ANGLES, next_waves, to_world, wave_error
 from sandbox.worldmodel.occupancy import FUTURE, N, PAST, rasterize
 
 DT = 0.1
@@ -121,14 +121,25 @@ def make_data(n: int, seed: int, out: Path, workers: int):
     print(f"{n} sequences in {time.perf_counter() - t0:.0f}s -> {out / 'seq.npz'}")
 
 
+def photo_errors(ranges: np.ndarray, angles: np.ndarray, dt: float, most: float, rng) -> np.ndarray:
+    """(T, R) scans dt apart, wrong the way distances read from photos are: whole directions too near or too far for a
+    while, by up to `most` (one sigma, drawn per sample). "Nothing in range" and "no reading" stay."""
+    sigma, waves, out = rng.uniform(0, most), None, ranges.copy()
+    for k in range(len(ranges)):
+        waves = next_waves(waves, dt, rng)
+        out[k] = np.where(ranges[k] < 0.97 * SCAN_RANGE, ranges[k] * np.exp(sigma * wave_error(waves, angles)), ranges[k])
+    return np.minimum(out, SCAN_RANGE)
+
+
 class Sequences:
     """torch Dataset: (input (2 PAST, N, N), target (F, N, N) in {0 free, 1 occupied, 2 not seen}, occupied now)."""
 
-    def __init__(self, paths, noise: bool = True, history: int = PAST, limit: int | None = None):
+    def __init__(self, paths, noise: bool = True, history: int = PAST, limit: int | None = None,
+                 range_error: float = 0.0):
         ds = [np.load(Path(p) / "seq.npz") for p in paths]
         self.ranges = np.concatenate([d["ranges"] for d in ds])[:limit]
         self.states = np.concatenate([d["states"] for d in ds])[:limit]
-        self.noise, self.history = noise, history
+        self.noise, self.history, self.range_error = noise, history, range_error
 
     def __len__(self):
         return len(self.ranges)
@@ -148,6 +159,8 @@ class Sequences:
                         (0.5 + seen / 2), seen)
         seen = np.where(rng.random(seen.shape) < rng.uniform(0, 0.04), rng.uniform(0.1, SCAN_RANGE, seen.shape), seen)
         seen = np.clip(seen, 0.0, SCAN_RANGE)
+        if self.range_error:
+            seen = photo_errors(seen, RAY_ANGLE, DT, self.range_error, rng)
         back = np.arange(T_PAST - 1, -1, -1) * DT
         est[:, :2] += back[:, None] * rng.normal(0, 0.02, 2)
         est[:, 2] += back * rng.normal(0, 0.02)
@@ -199,12 +212,12 @@ def train(args):
     if args.real:
         from sandbox.worldmodel.real_scans import RealSequences
 
-        tr = RealSequences(args.real, False, True, args.history)
+        tr = RealSequences(args.real, False, True, args.history, range_error=args.range_error)
         va = RealSequences(args.real, True, False, args.history, limit=args.val_limit)
         if args.data:  # one network for both worlds; scored on the real one (and on --val at the end)
-            tr = torch.utils.data.ConcatDataset([Sequences(args.data, True, args.history), tr])
+            tr = torch.utils.data.ConcatDataset([Sequences(args.data, True, args.history, None, args.range_error), tr])
     else:
-        tr, va = Sequences(args.data, True, args.history), Sequences(args.val, False, args.history, args.val_limit)
+        tr, va = Sequences(args.data, True, args.history, None, args.range_error), Sequences(args.val, False, args.history, args.val_limit)
     strict = bool(args.real)
     kw = dict(num_workers=args.workers, pin_memory=True, persistent_workers=args.workers > 0)
     L = torch.utils.data.DataLoader(tr, args.batch, shuffle=True, drop_last=True, **kw)
@@ -273,6 +286,8 @@ def main():
     t.add_argument("--out", required=True)
     t.add_argument("--init", default=None, help="start from this checkpoint (sim -> real fine-tuning)")
     t.add_argument("--history", type=int, default=PAST)
+    t.add_argument("--range-error", type=float, default=0.0,
+                   help="also train on distances wrong by up to this fraction, the way photo distances are (EXPERIMENTS #25)")
     t.add_argument("--epochs", type=int, default=30)
     t.add_argument("--eval-every", type=int, default=5)
     t.add_argument("--batch", type=int, default=64)
