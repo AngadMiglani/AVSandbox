@@ -212,10 +212,20 @@ def marked(occ, state, xy_real, radius=0.3):
     return float(occ[(i + 0.5 - c[0]) ** 2 + (j + 0.5 - c[1]) ** 2 <= r * r].any())
 
 
-def score_case(d, videos, det, occ=None):
+def detect(det, video, cache: Path | None):
+    if cache is not None and cache.exists():
+        return [np.array(b).reshape(-1, 5) for b in json.loads(cache.read_text())]
+    boxes = [b for i in range(0, len(video), 10) for b in det(list(video[i:i + 10]))]
+    if cache is not None:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps([np.round(b, 2).tolist() for b in boxes]))
+    return boxes
+
+
+def score_case(d, videos, det, occ=None, cache=lambda name: None):
     """-> rows per person: for each source the progress (T,) and ground error (T,) over frames 9..28."""
     poses, fut = d["poses"], slice(NOW + 1, FRAMES)
-    boxes = {name: [b for i in range(0, len(v), 10) for b in det(list(v[i:i + 10]))] for name, v in videos.items()}
+    boxes = {name: detect(det, v, cache(name)) for name, v in videos.items()}
     rows = []
     for box, pos in zip(d["box"], d["pos"]):
         uv_now, z_now = project(poses[NOW], pos[NOW], K_COSMOS)
@@ -325,7 +335,7 @@ def score(args):
         vids = {"real video": d["video"][NOW + 1:], "repeat last frame": np.repeat(d["video"][NOW:NOW + 1], FRAMES - NOW - 1, 0)}
         vids |= {r: np.load(args.runs / r / f"{f.stem}.npz")["video"] for r in args.names}
         occ = occupancy_marks(d, f.stem, forecasters, args.root / "scans") if forecasters else None
-        cases[f.stem] = score_case(d, vids, det, occ)
+        cases[f.stem] = score_case(d, vids, det, occ, lambda n, f=f: args.runs / "_boxes" / n.replace(" ", "_") / f"{f.stem}.json")
     res = summarize(cases, args.min_move)
     lines = [f"{len(cases)} windows, {sum(map(len, cases.values()))} people, who moved >= {args.min_move} m", "",
              "| | " + " | ".join(f"follows {b} | error {b}" for b in BINS) + " |", "|---" * (1 + 2 * len(BINS)) + "|"]
