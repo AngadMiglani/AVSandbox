@@ -8,6 +8,7 @@ Add an entry for every fix. Template at the bottom.
 
 | # | Date | Area | Bug | Commit |
 |---|---|---|---|---|
+| 22 | 2026-12-16 | Cosmos | Cosmos was shown one still frame, so it could never know how fast a ball rolls | (this commit) |
 | 21 | 2026-12-07 | data / clips | Moving-ball clip generation crashed on expert clips (`Task` has no `seed`) | (this commit) |
 | 20 | 2026-12-07 | camera-only / imagination | Perfect imagination drew the view from the wrong place when the car plans in its odometry frame | (this commit) |
 | 19 | 2026-12-07 | safety / camera-only | Car never moved in the realistic living room: the probe's front head false-alarmed and the brake held it forever | (this commit) |
@@ -31,6 +32,23 @@ Add an entry for every fix. Template at the bottom.
 | 1 | 2026-11-30 | configs | `hallway_rooms` doorway overlaps a dividing wall | `fc3f4b8` |
 
 ---
+
+## 22. Cosmos was shown one still frame, so it could never know how fast a ball rolls
+
+**Symptom:** after three fine-tunes, imagined balls were drawn well but ended up in the wrong place. v4m, trained on
+moving balls for 40,000 steps, moved a ball no better than repeating the last frame (EXPERIMENTS #17).
+**Cause:** both NVIDIA's training recipe (`build_sequence_plan_from_mode`: `condition_frame_indexes_vision = [0]`) and
+diffusers' `prepare_latents` (`vision_condition_frames = [0]`) give the model exactly one clean frame in forward dynamics.
+A still picture has no speed in it, so no amount of training could teach where the ball goes; the best answer was a guess.
+The model itself accepts any clean prefix.
+**Also wrong:** only 1,670 of v4m's 4,000 "ball" clips have a window with a ball in view (`scripts/mover_windows.py`), so
+most of its training showed nothing moving.
+**Fix:** `cosmos.allow_history` + `DiffusersBackend.generate(past frames)` at inference; `HISTORY` and `WINDOWS` options in
+`cosmos_ft/av_clip_dataset.py` for training. One frame stays the default everywhere, so old results are comparable.
+**Verification:** results in EXPERIMENTS #20. Past frames without retraining don't help significantly.
+**Regression tests:** `tests/test_world_model.py::test_allow_history_gives_the_model_all_past_frames`,
+`::test_training_shows_past_frames`, `::test_cosmos_history_must_fill_whole_latents`.
+**Lesson:** before training a model to predict X, check that its input contains the information X depends on.
 
 ## 21. Moving-ball clip generation crashed on expert clips (`Task` has no `seed`)
 

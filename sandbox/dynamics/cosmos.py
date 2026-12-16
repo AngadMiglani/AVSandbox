@@ -154,14 +154,14 @@ class DiffusersBackend:
         """image: the current frame (H, W, 3), or the last 4 n + 1 frames (4 n + 1, H, W, 3), oldest first, with
         av_actions then starting at the oldest frame (the motion already driven, then the plan). The returned video
         starts at the oldest frame too."""
-        import torch
-        from diffusers import CosmosActionCondition
-        from PIL import Image
-
         image = np.asarray(image, dtype=np.uint8)
         past = image if image.ndim == 4 else image[None]
         if len(past) % 4 != 1:
             raise ValueError(f"history must be 4 n + 1 frames (one per latent), got {len(past)}")
+        import torch
+        from diffusers import CosmosActionCondition
+        from PIL import Image
+
         pipe = self.pipe or self.load()
         pipe.history_latents = (len(past) - 1) // 4 + 1
         t0 = time.perf_counter()
