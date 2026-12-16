@@ -7,9 +7,10 @@ Held-out EgoWalk recordings, 1.6 s of past video, then the next 4 s imagined alo
   score    (GPU) find the same people in the imagined frames and compare with the real ones
 
 Two measures, both at 0-1, 1-2 and 2-4 s:
-  follows  where in the picture is the person, on the line from "stood still since now" (0) to "the truth" (1)? The share of
-           people with 0.5-1.5, over people whose true motion is at least --min-shift px. Lost people count as misses.
-  error    metres between the imagined and the true position (distance from the height of the person's box).
+  follows  how far along the person's true walk since "now" did the model move them (0 = stood still, 1 = the truth)? The
+           share with 0.5-1.5, over people who really moved at least --min-move m. Lost people count as misses.
+  error    metres between the imagined and the true position on the ground, where every method still sees the person.
+Positions in a picture come from the person's box: direction from its middle, distance from how much its height changed.
 Baselines: still (the person stops now), constant velocity (from the depth camera's last second), and the real video through
 the same scorer (what the measuring method itself loses).
 """
@@ -183,29 +184,29 @@ def score_case(d, videos, det):
         vel[2] = 0
         dt = np.arange(1, FRAMES - NOW)[:, None] * DT
         guess = {"still": np.repeat(pos[NOW][None], FRAMES - NOW - 1, 0), "constant velocity": pos[NOW] + vel * dt}
-        u = lambda P: np.array([project(poses[NOW + 1 + k], p, K_COSMOS)[0][0] for k, p in enumerate(P)])  # noqa: E731
-        u_still, u_true = u(guess["still"]), (box[fut, 0] + box[fut, 2]) / 2
-        shift = u_true - u_still
-        cut = lambda b: (b[..., 0] < 5) | (b[..., 2] > 827)  # noqa: E731  (half out of the picture: its middle is meaningless)
-        shift = np.where(cut(box[fut]) | cut(box[NOW]), np.nan, shift)
-        pan = np.clip(np.diff(u_still, prepend=uv_now[0]), -200, 200)
-        row = dict(shift=shift, speed=float(np.linalg.norm(vel[:2])), z=float(z_now), h={}, err={})
+        true = pos[fut][:, :2] - pos[NOW][:2]
+        moved = np.linalg.norm(true, axis=1)
+        cut = lambda b: (b[..., 0] < 5) | (b[..., 2] > 827) | (b[..., 1] < 5) | (b[..., 3] > 472)  # noqa: E731
+        if cut(box[NOW]):
+            continue  # half out of the picture: the height of the box says nothing
+        moved = np.where(cut(box[fut]), np.nan, moved)
+        still = [project(poses[NOW + k], pos[NOW], K_COSMOS) for k in range(FRAMES - NOW)]
+        u_still = np.array([uv[0] if z > 0.7 else np.nan for uv, z in still])
+        pan = np.nan_to_num(np.clip(np.diff(u_still), -200, 200))
+        row = dict(moved=moved, speed=float(np.linalg.norm(vel[:2])), z=float(z_now), h={}, err={})
+        guess |= {name: ground(follow_box(box[NOW], b, np.zeros_like(pan) if name == "repeat last frame" else pan),
+                               z_now, box[NOW][3] - box[NOW][1], poses[fut]) for name, b in boxes.items()}
         for name, P in guess.items():
-            row["h"][name] = (u(P) - u_still) / shift
+            row["h"][name] = ((P - pos[NOW])[:, :2] * true).sum(1) / np.maximum(moved, 1e-6) ** 2
             row["err"][name] = np.linalg.norm((P - pos[fut])[:, :2], axis=1)
-        whole = box[NOW][3] < 472 and box[NOW][1] > 4
-        for name, b in boxes.items():
-            fb = follow_box(box[NOW], b, np.zeros_like(pan) if name == "repeat last frame" else pan)
-            row["h"][name] = ((fb[:, 0] + fb[:, 2]) / 2 - u_still) / shift
-            g = ground(fb, z_now, box[NOW][3] - box[NOW][1], poses[fut])
-            row["err"][name] = np.linalg.norm((g - pos[fut])[:, :2], axis=1) if whole else np.full(len(fb), np.nan)
         rows.append(row)
     return rows
 
 
-def summarize(cases: dict, min_shift: float, rng=None):
+def summarize(cases: dict, min_move: float, rng=None):
     """cases: {case: rows}. Shares and medians over person-frames; intervals resample whole recordings' windows."""
     rng = rng or np.random.default_rng(0)
+    cases = {c: r for c, r in cases.items() if r}
     names = sorted(next(iter(cases.values()))[0]["h"])
     keys, out = sorted(cases), {}
     for label, (a, b) in BINS.items():
@@ -216,7 +217,7 @@ def summarize(cases: dict, min_shift: float, rng=None):
             for c in keys:
                 f, e = [], []
                 for r in cases[c]:
-                    moved = np.abs(r["shift"][sl]) >= min_shift              # NaN (not seen for real) -> False
+                    moved = r["moved"][sl] >= min_move                # NaN (not seen for real) -> False
                     h = r["h"][n][sl][moved]
                     f += list((h >= 0.5) & (h <= 1.5))
                     allseen = np.all([np.isfinite(r["err"][m][sl]) for m in names], 0)
@@ -245,8 +246,8 @@ def score(args):
         vids = {"real video": d["video"][NOW + 1:], "repeat last frame": np.repeat(d["video"][NOW:NOW + 1], FRAMES - NOW - 1, 0)}
         vids |= {r: np.load(args.runs / r / f"{f.stem}.npz")["video"] for r in args.names}
         cases[f.stem] = score_case(d, vids, det)
-    res = summarize(cases, args.min_shift)
-    lines = [f"{len(cases)} windows, {sum(map(len, cases.values()))} people, true shift >= {args.min_shift} px", "",
+    res = summarize(cases, args.min_move)
+    lines = [f"{len(cases)} windows, {sum(map(len, cases.values()))} people, who moved >= {args.min_move} m", "",
              "| | " + " | ".join(f"follows {b} | error {b}" for b in BINS) + " |", "|---" * (1 + 2 * len(BINS)) + "|"]
     for n in sorted(res["0-1 s"], key=lambda n: res["1-2 s"][n]["follows"]):
         cells = []
@@ -275,7 +276,7 @@ def main():
     ap.add_argument("--steps", type=int, default=30)
     ap.add_argument("--shard", default="0/1")
     ap.add_argument("--names", nargs="*", default=[])
-    ap.add_argument("--min-shift", type=float, default=25)
+    ap.add_argument("--min-move", type=float, default=0.4)
     ap.add_argument("--out", type=Path, default=Path("outputs/egowalk/score.json"))
     args = ap.parse_args()
     {"cases": make_cases, "predict": predict, "score": score}[args.what](args)

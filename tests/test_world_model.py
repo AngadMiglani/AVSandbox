@@ -204,3 +204,23 @@ def test_commands_are_parsed_or_refused():
     assert parse("follow the man in black")[0].what == "man in black"
     with pytest.raises(ValueError, match="sandwich"):
         parse("go to the door then make me a sandwich")
+
+
+def test_people_score_truth_still_and_constant_velocity():
+    """A person walking sideways at 1 m/s, camera walking forward: the real boxes score 1, "still" 0, constant velocity 1."""
+    sys.path.insert(0, str(Path(__file__).parents[1]))
+    from sandbox.data.egowalk import K_COSMOS, project
+    from scripts.egowalk_eval import FRAMES, NOW, score_case, summarize
+
+    poses = np.repeat(np.eye(4)[None], FRAMES, 0)
+    poses[:, :3, :3] = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]])  # looking along world +x, z up
+    poses[:, 0, 3] = 0.1 * np.arange(FRAMES)
+    pos = np.stack([np.full(FRAMES, 6.0), 1.5 - 0.2 * (np.arange(FRAMES) - NOW) * 0.5, np.zeros(FRAMES)], 1)
+    uv, z = zip(*[project(T, p, K_COSMOS) for T, p in zip(poses, pos)])
+    uv, h = np.array(uv), 1.7 * K_COSMOS[0] / np.array(z)
+    box = np.stack([uv[:, 0] - h / 6, uv[:, 1] - h / 2, uv[:, 0] + h / 6, uv[:, 1] + h / 2], 1)
+    rows = score_case(dict(poses=poses, box=box[None], pos=pos[None]), {"real": range(NOW + 1, FRAMES)},
+                      lambda frames: [box[k][None] for k in frames])
+    res = summarize({"a": rows}, 0.4)["1-2 s"]
+    assert res["real"]["follows"] == res["constant velocity"]["follows"] == 1 and res["still"]["follows"] == 0
+    assert res["real"]["error_m"] < 0.02
