@@ -35,6 +35,13 @@ class TopDownRenderer:
             d.line([tuple(self.to_px((x, 0))), tuple(self.to_px((x, H)))], fill=(220, 220, 225))
         for y in np.arange(0, H + 1e-6, 0.5):
             d.line([tuple(self.to_px((0, y))), tuple(self.to_px((W, y)))], fill=(220, 220, 225))
+        blocked = getattr(self.room, "blocked", None)
+        if blocked is not None and getattr(self.room, "movers", None):  # a rebuilt real place: draw its grid
+            a, b = self.to_px((0, H)), self.to_px((W, 0))
+            g = np.where(blocked[..., None], (176, 170, 158), (246, 246, 247)).astype(np.uint8)
+            size = (int(b[0] - a[0]), int(b[1] - a[1]))
+            img.paste(Image.fromarray(g.transpose(1, 0, 2)[::-1]).resize(size, Image.NEAREST), (int(a[0]), int(a[1])))
+            return img
         for s in getattr(self.room, "static_solids", self.room.solids):  # moving obstacles are drawn per frame
             fill = COLORS[s.color]
             outline = (60, 60, 60)

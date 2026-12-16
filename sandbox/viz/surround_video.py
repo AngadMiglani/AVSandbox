@@ -30,7 +30,8 @@ class SurroundRecorder:
         self.status, self.cameras, self.every = status, cameras, every
         self.photo = photo  # t -> picture shown instead of the car's cameras (the real recording, EXPERIMENTS #24)
         W, H = env.room.size
-        self.top = TopDownRenderer(env.room, px_per_m=min(620 / W, 600 / H))
+        self.follow = max(W, H) > 10  # big places: keep the car in the middle of a 7.6 m window
+        self.top = TopDownRenderer(env.room, px_per_m=80 if self.follow else min(620 / W, 600 / H))
         self.frames, self.paths, self.k = [], [], 0
         self.note = "True map, for you only. The car never sees it."
         self.big, self.small = _font(20), _font(14)
@@ -40,6 +41,7 @@ class SurroundRecorder:
         a = self.seeker
         model = a.inner.planner.model
         last = getattr(getattr(model, "model", model), "last", None)
+        self.has_forecast = last is not None
         out = []
         scan = a.scans[-1]
         for t in (0.0, 1.0, 2.0):
@@ -84,6 +86,9 @@ class SurroundRecorder:
         d.text((16, 38), line, fill=MUTED, font=self.small)
         top = Image.fromarray(self.top.render(env.car.state, self.car, trail=np.array(env.trail), goal=env.goal_point(),
                                               paths=getattr(self, "drawn", [])))
+        if self.follow:
+            x, yy = self.top.to_px(env.car.state.to_array()[:2])
+            top = top.crop((int(x) - 305, int(yy) - 305, int(x) + 305, int(yy) + 305))
         top.thumbnail((620, 610))
         c.paste(top, (16, 64))
         d.text((16, 698), self.note, fill=MUTED, font=self.small)
@@ -102,7 +107,9 @@ class SurroundRecorder:
                 d.text((x, yy - 17), name + " camera", fill=MUTED, font=self.small)
             y = 478
         size = 196
-        for k, (pic, name) in enumerate(zip(self._belief(size), ("seen now", "forecast +1 s", "forecast +2 s"))):
+        pics = self._belief(size)
+        for k, (pic, name) in enumerate(zip(pics, ("seen now", "forecast +1 s", "forecast +2 s") if self.has_forecast else
+                                              ("seen now", "assumed +1 s", "assumed +2 s"))):
             c.paste(pic, (660 + 204 * k, y + 18))
             d.text((660 + 204 * k, y), name, fill=MUTED, font=self.small)
         self.frames.append(np.asarray(c))

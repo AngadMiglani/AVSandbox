@@ -55,5 +55,7 @@ def load_replay(path: str | Path) -> DynamicRoom:
     base = room_from_grid(d["blocked"], float(d["res"]), Path(path).stem)
     movers = [TrackMover(f"mover_{i}", d["track_t"][a:b], d["track_xy"][a:b])
               for i, (a, b) in enumerate(d["track_range"])]
-    return DynamicRoom(base.name, base.size, base.walls, list(base.objects), tuple(d["start"]),
+    room = DynamicRoom(base.name, base.size, base.walls, list(base.objects), tuple(d["start"]),
                        Goal(tuple(map(float, d["goal"])), tolerance_m=0.3), base.wall_height, movers)
+    room.blocked, room.res = base.blocked, base.res  # for drawing
+    return room
