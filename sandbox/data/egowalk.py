@@ -19,7 +19,7 @@ K = np.array([367.5, 367.5, 483.3, 298.6])          # fx, fy, cx, cy of the 960x
 CROP_TOP, CROP_H, SCALE = 23, 554, 832 / 960
 K_COSMOS = np.array([K[0] * SCALE, K[1] * SCALE, K[2] * SCALE, (K[3] - CROP_TOP) * SCALE])
 # Whole recording days kept for testing only, so that neither the place nor the people were seen in training.
-HELDOUT_DAYS: tuple[str, ...] = ()
+HELDOUT_DAYS = ("2024_07_13", "2024_07_15", "2024_08_20", "2024_10_25", "2024_11_26", "2024_12_03", "2024_12_27", "2025_01_04")
 
 
 class Recording:
