@@ -161,8 +161,9 @@ class Sequences:
         return x, y, rasterize(R[now], frame, frame)
 
 
-def evaluate(net, loader, device, threshold: float = 0.5) -> dict:
-    """On future cells that were seen empty now: become-occupied recall / precision, with 1 cell (5 cm) of slack."""
+def evaluate(net, loader, device, threshold: float = 0.5, seen_empty: bool = False) -> dict:
+    """On future cells with no surface now: become-occupied recall / precision, with 1 cell (5 cm) of slack.
+    seen_empty: only cells seen empty now (real data: otherwise walls that come into view would count as motion)."""
     import torch
     import torch.nn.functional as F
 
@@ -173,7 +174,7 @@ def evaluate(net, loader, device, threshold: float = 0.5) -> dict:
             x, y, now = x.to(device).float(), y.to(device), now.to(device)
             p = torch.sigmoid(net(x)) > threshold
             near_now = F.max_pool2d(now[:, :1].float(), 5, 1, 2) > 0  # already a surface here (2 cells of slack)
-            fresh = ~near_now
+            fresh = ~near_now & (now[:, 1:] > 0) if seen_empty else ~near_now
             new = (y == 1) & fresh
             pr = p & fresh & (y != 2)
             grow = lambda m: F.max_pool2d(m.float(), 3, 1, 1) > 0
@@ -195,7 +196,14 @@ def train(args):
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    tr, va = Sequences(args.data, True, args.history), Sequences(args.val, False, args.history, args.val_limit)
+    if args.real:
+        from sandbox.worldmodel.real_scans import RealSequences
+
+        tr = RealSequences(args.real, False, True, args.history)
+        va = RealSequences(args.real, True, False, args.history, limit=args.val_limit)
+    else:
+        tr, va = Sequences(args.data, True, args.history), Sequences(args.val, False, args.history, args.val_limit)
+    strict = bool(args.real)
     kw = dict(num_workers=args.workers, pin_memory=True, persistent_workers=args.workers > 0)
     L = torch.utils.data.DataLoader(tr, args.batch, shuffle=True, drop_last=True, **kw)
     V = torch.utils.data.DataLoader(va, args.batch, **kw)
@@ -227,16 +235,16 @@ def train(args):
             losses.append(loss.item())
         row = dict(epoch=ep + 1, loss=float(np.mean(losses)))
         if (ep + 1) % args.eval_every == 0 or ep + 1 == args.epochs:
-            row.update(evaluate(net, V, dev))
+            row.update(evaluate(net, V, dev, seen_empty=strict))
             print(f"epoch {ep + 1:3d} loss {row['loss']:.4f} {time.perf_counter() - t0:.0f}s   moving-cell F1 at "
                   + "  ".join(f"{t:.1f}s {f:.2f}" for t, f in zip(FUTURE, row["f1"]) if round(t * 10) in (4, 10, 20)),
                   flush=True)
         hist.append(row)
         torch.save(dict(state=net.state_dict(), width=args.width, threshold=0.5, history=args.history), out / "occ.pt")
         (out / "history.json").write_text(json.dumps(hist, indent=1))
-    best = max((0.2, 0.3, 0.4, 0.5, 0.6, 0.7), key=lambda th: np.mean(evaluate(net, V, dev, th)["f1"]))
+    best = max((0.2, 0.3, 0.4, 0.5, 0.6, 0.7), key=lambda th: np.mean(evaluate(net, V, dev, th, strict)["f1"]))
     torch.save(dict(state=net.state_dict(), width=args.width, threshold=best, history=args.history), out / "occ.pt")
-    final = evaluate(net, V, dev, best)
+    final = evaluate(net, V, dev, best, strict)
     (out / "final.json").write_text(json.dumps(dict(threshold=best, **final), indent=1))
     print(f"threshold {best}: recall " + " ".join(f"{v:.2f}" for v in final["recall"]) + " | precision "
           + " ".join(f"{v:.2f}" for v in final["precision"]), flush=True)
@@ -251,8 +259,9 @@ def main():
     d.add_argument("--out", type=Path, required=True)
     d.add_argument("--workers", type=int, default=8)
     t = sub.add_parser("train")
-    t.add_argument("--data", nargs="+", required=True)
-    t.add_argument("--val", nargs="+", required=True)
+    t.add_argument("--data", nargs="+")
+    t.add_argument("--val", nargs="+")
+    t.add_argument("--real", default=None, help="folder of real scans (real_scans.py) instead of --data / --val")
     t.add_argument("--val-limit", type=int, default=2000)
     t.add_argument("--out", required=True)
     t.add_argument("--init", default=None, help="start from this checkpoint (sim -> real fine-tuning)")

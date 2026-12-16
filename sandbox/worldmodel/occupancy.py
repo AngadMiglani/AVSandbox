@@ -44,7 +44,7 @@ def rasterize(ranges: np.ndarray, state: np.ndarray, frame: np.ndarray, geometry
     free = _STEPS[None] < (ranges - 1.5 * RES)[:, None]  # (R, S)
     r, s = np.nonzero(free)
     mark(1, origin[r] + _STEPS[s][:, None] * dirs[r])
-    hit = ranges < HIT * SCAN_RANGE
+    hit = (ranges > 0) & (ranges < HIT * SCAN_RANGE)  # 0 = no reading in this direction
     mark(0, (origin + ranges[:, None] * dirs)[hit])
     out[1][out[0] > 0] = 0
     return out
