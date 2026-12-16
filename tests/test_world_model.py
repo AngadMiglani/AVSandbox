@@ -255,3 +255,20 @@ def test_physics_forecast_finds_the_moving_ball_only():
     rest = [v for p, v in cluster_velocities(scans) if np.linalg.norm(p.mean(0) - room.movers[0].center(0.5)) >= 0.2]
     assert np.allclose(ball[0], [0.5, 0.0], atol=0.08)
     assert np.abs(rest).max() < 0.05
+
+
+def test_photo_like_distance_errors_have_the_asked_size_and_drift_slowly():
+    from types import SimpleNamespace
+
+    from sandbox.perception.surround import SurroundSensor
+
+    s = SurroundSensor.__new__(SurroundSensor)
+    s.env, s.rng, s._waves, s._waves_t = SimpleNamespace(t=0.0), np.random.default_rng(0), None, 0.0
+    g = []
+    for k in range(2000):
+        s.env.t = 0.1 * k
+        g.append(s._drift())
+    g = np.array(g)
+    assert abs(g.std() - 1) < 0.1
+    assert np.mean(g[1:] * g[:-1]) > 0.7  # the next scan is wrong in the same way
+    assert abs(np.mean(g[20:] * g[:-20])) < 0.15  # 2 s later it is not

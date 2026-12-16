@@ -152,7 +152,8 @@ def run(args):
                       replan_every=4, safety_model=BicycleDynamics(car))
         agent = ObjectSeekingAgent(inner, None, None, "", car, COSMOS_CAMERA, sensors=WheelGyroSensors(car, seed=0),
                                    config=ExploreConfig(),
-                                   surround=SurroundSensor(env, COSMOS_CAMERA, None, 0.03, np.random.default_rng(5)))
+                                   surround=SurroundSensor(env, COSMOS_CAMERA, None, 0.03, np.random.default_rng(5),
+                                                           scale_error=args.range_error))
         s = env.car.state.to_array()
         d = np.asarray(room.goal.target) - s[:2]
         c, sn = np.cos(s[2]), np.sin(s[2])
@@ -236,6 +237,8 @@ def main():
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--condition", choices=["now", "velocity", "learned", "oracle"], default="now")
     ap.add_argument("--occ-model", default="models/occ_forecast.pt")
+    ap.add_argument("--range-error", type=float, default=0.0,
+                    help="distances also wrong by this fraction, smoothly (lidar/depth camera ~0.02-0.05, photos ~0.25)")
     ap.add_argument("--only", nargs="*", default=[], help="only tasks whose name contains one of these")
     ap.add_argument("--video", action="store_true", help="also save an mp4 per drive (needs --root)")
     ap.add_argument("--seconds", type=float, default=19.0, help="the recording lasts 20 s after the start")
