@@ -10,9 +10,10 @@ Two measures, both at 0-1, 1-2 and 2-4 s:
   follows  how far along the person's true walk since "now" did the model move them (0 = stood still, 1 = the truth)? The
            share with 0.5-1.5, over people who really moved at least --min-move m. Lost people count as misses.
   error    metres between the imagined and the true position on the ground, where every method still sees the person.
-  found    the true spot is marked: the method's person is within 0.4 m of the real one. ghost: the spot they left is still
-           marked (within 0.4 m). These two also work for occupancy forecasts (--occ name=path, up to 2 s): marked = an
-           occupied cell within 0.3 m. `area` is the floor an occupancy forecast marks beyond what is seen now (m2).
+  found    something is marked within 0.3 m of the person's true spot. ghost: something is still marked within 0.3 m of the
+           spot they left. These two also work for occupancy forecasts (--occ name=path, up to 2 s); methods that give a
+           position mark a person-sized disc there. "real later scan" is the ceiling (somebody else, or a wall, can be at
+           the old spot for real). `area` is the floor an occupancy forecast marks beyond what is seen now (m2).
 Positions in a picture come from the person's box: direction from its middle, distance from how much its height changed.
 Baselines: still (the person stops now), constant velocity (from the depth camera's last second), and the real video through
 the same scorer (what the measuring method itself loses).
@@ -28,6 +29,7 @@ import numpy as np
 from sandbox.data.egowalk import CROP_TOP, HELDOUT_DAYS, K_COSMOS, SCALE, project, recordings, to_cosmos, unproject
 
 NOW, FRAMES, DT = 8, 29, 0.2
+TOUCH = 0.55  # m: a person drawn as a 0.25 m disc at the predicted place touches the 0.3 m around the true one
 BINS = {"0-1 s": (9, 13), "1-2 s": (14, 18), "2-4 s": (19, 28)}
 
 
@@ -187,7 +189,8 @@ def occupancy_marks(d, name, forecasters, scans_dir):
     S[:, :2] *= SHRINK
     out, areas = {}, {}
     for n, f in forecasters.items():
-        x, _, now = sample(R, S, 4, f.history)
+        x, y, now = sample(R, S, 4, f.history)
+        out["real later scan"], areas["real later scan"] = y == 1, np.zeros(len(y))
         occ = f(x) > f.threshold
         near_now = ndimage.binary_dilation(now[0] > 0, iterations=2)
         out[n], areas[n] = occ, (occ & ~near_now & (now[1] > 0)).sum((1, 2)) * (0.05 / SHRINK) ** 2
@@ -236,9 +239,9 @@ def score_case(d, videos, det, occ=None):
         for name, P in guess.items():
             row["h"][name] = ((P - pos[NOW])[:, :2] * true).sum(1) / np.maximum(moved, 1e-6) ** 2
             row["err"][name] = np.linalg.norm((P - pos[fut])[:, :2], axis=1)
-        row["found"] = {n: np.where(np.isfinite(moved), np.nan_to_num(e, nan=9.0) < 0.4, np.nan).astype(float)
+        row["found"] = {n: np.where(np.isfinite(moved), np.nan_to_num(e, nan=9.0) < TOUCH, np.nan).astype(float)
                         for n, e in row["err"].items()}
-        row["ghost"] = {n: (np.linalg.norm((P - pos[NOW])[:, :2], axis=1) < 0.4).astype(float) for n, P in guess.items()}
+        row["ghost"] = {n: (np.linalg.norm((P - pos[NOW])[:, :2], axis=1) < TOUCH).astype(float) for n, P in guess.items()}
         row["area"] = {}
         if occ is not None:
             for n, o in occ[0].items():
