@@ -10,6 +10,7 @@ Same rooms, same planner (random shooting, same candidates / horizon / replan ra
   camera_cosmos       camera only + Cosmos imagining each candidate's future (cluster GPU; --cosmos-model)
   camera_distilled    camera only + Cosmos's distilled student (fast, no video; --student)
   surround_now        360 deg rig, everything assumed to stay where it is now (EXPERIMENTS #21; object goals only)
+  surround_velocity   360 deg rig + plain physics: what moved in the last 0.4 s keeps going at that speed
   surround_learned    360 deg rig + the occupancy world model's forecast (--occ-model)
   surround_oracle     360 deg rig + where the seen surfaces will really be: the ceiling of any forecast
 
@@ -43,7 +44,7 @@ from sandbox.planner.sampler import SamplerConfig
 from sandbox.planner.scorer import ScoreWeights
 
 CONDITIONS = ["map_oracle", "map_straight", "camera_reactive", "camera_imagine_sim", "camera_cosmos", "camera_distilled",
-              "surround_now", "surround_learned", "surround_oracle"]
+              "surround_now", "surround_velocity", "surround_learned", "surround_oracle"]
 CAMERA_WEIGHTS = dict(collision_source="probe", goal_source="euclidean")
 
 

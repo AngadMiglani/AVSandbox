@@ -1,7 +1,7 @@
 """Build and run the real-place driving test (EXPERIMENTS #24; what it is: sandbox/env/replay_room.py).
 
     python scripts/egowalk_replay.py build --root /usr/xtmp/$USER/egowalk              # GPU (person detector)
-    python scripts/egowalk_replay.py run --condition now --out outputs/replay/now      # CPU; now / learned / oracle
+    python scripts/egowalk_replay.py run --condition now --out outputs/replay/now      # CPU; now / velocity / learned / oracle
     python scripts/egowalk_replay.py table outputs/replay/*/
 """
 
@@ -214,7 +214,7 @@ def main():
     ap.add_argument("--tasks", type=Path, default=Path("outputs/replay/tasks"))
     ap.add_argument("--per-rec", type=int, default=12)
     ap.add_argument("--limit", type=int, default=None)
-    ap.add_argument("--condition", choices=["now", "learned", "oracle"], default="now")
+    ap.add_argument("--condition", choices=["now", "velocity", "learned", "oracle"], default="now")
     ap.add_argument("--occ-model", default="models/occ_forecast.pt")
     ap.add_argument("--seconds", type=float, default=19.0, help="the recording lasts 20 s after the start")
     ap.add_argument("--shard", default="0/1")

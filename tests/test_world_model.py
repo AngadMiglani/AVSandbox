@@ -235,3 +235,23 @@ def test_car_carries_out_a_typed_command():
                        cwd=Path(__file__).parents[1], capture_output=True, text=True)
     assert r.returncode == 0 and "waiting 1 s" in r.stdout and "done in" in r.stdout, r.stdout + r.stderr[-2000:]
     assert float(r.stdout.split("; ")[1].split(" m")[0]) < 0.4
+
+
+def test_physics_forecast_finds_the_moving_ball_only():
+    """A ball rolling at 0.5 m/s past a car that itself drives: only the ball's points get a speed, and the right one."""
+    from sandbox.dynamics.surround import cluster_velocities
+    from sandbox.env.movers import DynamicRoom, Mover
+
+    base = load_room("corridor")
+    c = np.asarray(base.start[:2]) + [1.2, 0.0]
+    room = DynamicRoom(base.name, base.size, base.walls, [], base.start, base.goal, base.wall_height,
+                       [Mover("mover_0", tuple(c), tuple(c + [2.0, 0.0]), 0.12, 0.5)])
+    scans = []
+    for k in range(11):
+        room.set_time(0.05 * k)
+        s = np.array([base.start[0] + 0.02 * k, base.start[1], 0.0, 0.4, 0.0])
+        scans.append(Scan(0.05 * k, s, exact_ranges(room, s)))
+    ball = [v for p, v in cluster_velocities(scans) if np.linalg.norm(p.mean(0) - room.movers[0].center(0.5)) < 0.2]
+    rest = [v for p, v in cluster_velocities(scans) if np.linalg.norm(p.mean(0) - room.movers[0].center(0.5)) >= 0.2]
+    assert np.allclose(ball[0], [0.5, 0.0], atol=0.08)
+    assert np.abs(rest).max() < 0.05
