@@ -103,8 +103,10 @@ the verb is the object's description and goes unchanged to the detector (OWLv2 o
 word decides). A sentence it can't parse is refused before the car moves.
 **Run:** `python scripts/run_command.py "go to the red backpack, wait 2 seconds, then come back" --room task_100003 --movers 2
 --video outputs/demo/cmd_movers.mp4`
-**Result:** done in 15.7 s, 0.26 m from the start, through two rolling balls, from the four pictures alone.
-**Limits:** one demo room and a regression test, not a benchmark. "follow" never finishes by itself. No pronouns, no "if".
+**Result:** with the sandbox-only forecast (`outputs/occ/sim_h9`): done in 15.7 s, 0.26 m from the start, through two rolling
+balls, from the four pictures alone. With the model that ships (sandbox + real) the same drive reaches the backpack, waits, and
+is clipped by a ball on the way back (11.0 s): it tries to slip past. Better on average (#21) is not better every time.
+**Limits:** one demo room and a regression test, so no success rate yet. "follow" never finishes by itself. No pronouns, no "if".
 **Tests:** `tests/test_world_model.py::test_commands_are_parsed_or_refused`, `::test_car_carries_out_a_typed_command`.
 
 ---
