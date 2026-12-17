@@ -26,12 +26,13 @@ driving around makes its training data. The planner is unchanged. Success with t
 | sandbox rooms, two rolling balls (200 tasks) | 43% | 64% | **82%** | 80% |
 | real places with real people's recorded paths (110 drives, unseen days) | 47% | 51% | **65%** | 74% |
 
-In the real places it hits 14 people instead of 38. It is still a simulated car, and recorded people don't step aside.
-Distances must be good to ~10%: from photos alone (~25% error) the gain is gone, so a real car needs a lidar or depth cameras.
+On 200 fresh ball tasks, run once after the model was picked and seeing only the sandbox's pictures: 51% -> **74%** (perfect
+foresight 72%). In the real places it hits 14 people instead of 38. It is still a simulated car, and recorded people don't step aside.
+Distances must be good to ~10%: from photos alone (~25% error) little of the gain is left, so a real car needs a lidar or depth cameras.
 
 **Cosmos** had been shown a single still picture, so it couldn't know how anything moves. Shown 0.9 s of video and retrained, it
-puts a rolling ball in the right place 72% of the time up to 1 s ahead (before: 31%). On real people it is still behind
-the small forecast. Details: [EXPERIMENTS #20-#25](docs/EXPERIMENTS.md), [COSMOS](docs/COSMOS.md).
+puts a rolling ball in the right place 72% of the time up to 1 s ahead (before: 31%). On real people, even fine-tuned, it finds 22% of them 1-2 s
+ahead (assuming nothing moves: 24%, the small forecast: 67%). Details: [EXPERIMENTS #20-#25](docs/EXPERIMENTS.md), [COSMOS](docs/COSMOS.md).
 
 ```bash
 python scripts/run_command.py "go to the red backpack, wait 2 seconds, then come back" --room task_100003 --movers 2

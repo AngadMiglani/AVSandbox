@@ -6,11 +6,11 @@ Bugs go in `docs/BUGS.md`; this file is for design ideas and their outcomes.
 
 | # | Date | Idea | Where (option) | Status |
 |---|---|---|---|---|
-| 25 | 2026-12-17 | How good do the distances have to be? (lidar vs photos) | `egowalk_replay.py --range-error`, `train_occ.py --range-error`, `perception/real_probe.py`, `perception/depth_scan.py` | up to ~10% error fine; photo-level error (25%) removes the gain -> measure distance |
+| 25 | 2026-12-17 | How good do the distances have to be? (lidar vs photos) | `egowalk_replay.py --range-error`, `train_occ.py --range-error`, `perception/real_probe.py`, `perception/depth_scan.py` | up to ~10% error fine; photo-level error (25%) removes most of the gain (retrained: 42 -> 55%) -> measure distance |
 | 24 | 2026-12-17 | Drive through real places with real people's recorded paths | `scripts/egowalk_replay.py` | **nothing moves 47% -> forecast 65%** (perfect foresight 74%), people hit 38 -> 14 |
 | 23 | 2026-12-17 | Typed commands: "go to the red backpack, wait 3 seconds, then come back" | `scripts/run_command.py`, `sandbox/goals/command.py` | works in the sandbox; refuses what it doesn't understand |
-| 22 | 2026-12-17 | Real people on real video: where will they be in 1-2 s? | `scripts/egowalk_eval.py`, `train_occ.py --real` | forecast 67%, stock Cosmos 14%, nothing moves 24% |
-| 21 | 2026-12-17 | 360 deg cameras + a small world model that forecasts where everything will be for 2 s | `camera_only.py --conditions surround_learned`, `sandbox/worldmodel/` | **balls: 43% -> 82% of tasks solved (perfect foresight: 80%)**; static rooms 88 -> 90%; 23 ms on a laptop CPU |
+| 22 | 2026-12-17 | Real people on real video: where will they be in 1-2 s? | `scripts/egowalk_eval.py`, `train_occ.py --real` | forecast 67%, nothing moves 24%, Cosmos 14% (stock) / 22% (fine-tuned) |
+| 21 | 2026-12-17 | 360 deg cameras + a small world model that forecasts where everything will be for 2 s | `camera_only.py --conditions surround_learned`, `sandbox/worldmodel/` | **balls: 43% -> 82% of tasks solved (perfect foresight: 80%)**; static rooms 88 -> 90%; 200 fresh tasks from pictures only: 51% -> 74% (foresight 72%); 23 ms on a laptop CPU |
 | 20 | 2026-12-17 | Show Cosmos the past 0.9 s instead of one picture | `history`, `HISTORY`, `WINDOWS` (`cosmos_ft/`) | **ball in the right place 0-1 s ahead: 31% -> 72%**; 1-2 s: 39%; nothing beyond |
 | 19 | 2026-12-07 | Map that forgets moving things (keeps walls it can't see, drops balls) | `camera_only.py --forget-moving S`, `OccupancyGrid(dynamic_ttl_s)` | no effect (16 vs 16%, p = 0.83); not adopted |
 | 18 | 2026-12-07 | Probe format: does a denser probe help, or a wider view / memory? | `scripts/probe_ceiling.py` | rays don't matter (71% at 9-65 rays); 90 -> 360 deg view: 71 -> 100% |
@@ -48,10 +48,16 @@ closer than 2 m missed. Depth-Anything: 19.6%, 37%, 9%; without the floor trick 
 | 5% | 56% (47-65%) | 22 | - | - |
 | 10% | 60% (51-69%) | 18 | - | - |
 | 25% (photos) | 42% (33-51%) | 30 | 49% (40-58%) | 33 |
+| 25%, forecast retrained on such errors | **55% (46-64%)** | 23 | | |
 
 - Up to ~10% the forecast keeps most of its gain. At photo level the gain is gone: errors that drift look like motion.
 - So the real car should measure distance (2D lidar or depth cameras), and use color cameras for finding things.
-- **Pending:** the forecast retrained on such errors (`train_occ.py --range-error 0.35`), which may win some of it back.
+- **Retrained on such errors** (`train_occ.py --range-error 0.35`, `models/occ_forecast_robust.pt`): with bad distances 55% instead of
+  42% (22 vs 7 drives, p = 0.008), with good ones nothing lost (64% vs 65%; 10% error: 62% vs 60%). But 55% is not significantly
+  above "nothing moves" (15 vs 8, p = 0.21): photos alone are a fallback, not the plan. Physics at 25%: 40%.
+- On distances from real photos it finds 59% of people 1-2 s ahead instead of 54% (#22; intervals overlap).
+- Not tested on the sandbox's balls, so `models/occ_forecast.pt` stays the default. Try `--occ-model models/occ_forecast_robust.pt` with
+  any noisy sensor.
 
 **Limits:** the error is a model of photo errors, not real photos taken from where the car drives. It includes no missed things.
 **Tests:** `tests/test_world_model.py::test_photo_like_distance_errors_have_the_asked_size_and_drift_slowly`.
@@ -128,18 +134,25 @@ marked. 258 held-out windows, 363 people who moved at least 0.4 m, 95% CIs resam
 | stock Cosmos, one picture | color video | 13% (9-18%) | 4% |
 | stock Cosmos, 9 pictures | color video | 14% (9-19%) | 2% |
 | Cosmos fine-tuned on this footage, 9 pictures, 1,000 steps | color video | 14% (10-19%) | 4% |
+| same, 4,000 steps, shown one picture (control) | color video | 12% (8-16%) | 9% |
+| **Cosmos fine-tuned on this footage, 9 pictures, 4,000 steps** | color video | 22% (17-27%) | 3% |
 | nothing moves (repeat the last frame) | color video | 24% (17-31%) | 2% |
 | forecast trained in the sandbox only | depth | 36% (28-45%) | 27% |
 | forecast trained on real scans, one scan (control) | depth | 43% (35-52%) | 60% |
-| forecast, sandbox + real | **photos only** (#25) | 54% (44-62%) | 31% |
+| forecast, sandbox + real | **photos only** (#25) | 54% (45-62%) | 31% |
+| same, also trained on photo-like distance errors | **photos only** (#25) | 59% (51-68%) | 32% |
 | everyone keeps their speed | true tracks of each person | 61% (53-69%) | 10% |
 | **forecast, sandbox + real** | depth | **67% (59-76%)** | 31% |
 | forecast, real only | depth | 70% (61-78%) | 31% |
 | the real video / the real later scan (ceilings of the scoring) | - | 71% / 89% | 6% / 11% |
 
-- Cosmos on real people is at or below "nothing moves" so far. Position error 1-2 s ahead: fine-tuned with history 0.63 m, the
-  same model with one picture 1.27 m, stock 0.83 m, keeps-their-speed 0.23 m. History helps it here too, but the pictures
-  smear and people dissolve. 4,000 steps: pending.
+- **Cosmos on real people: still no better than "nothing moves"** (22% vs 24%), although it improves with training (14 -> 22%) and
+  the past is what helps (12% with one picture). Where it does draw a person, the position is better than standing still: 0.43 m
+  off 1-2 s ahead, against 0.65 m (standing still), 0.77 m (stock) and 0.20 m (keeps their speed).
+- By eye (`outputs/demo/cosmos_real_people.png`; columns: last picture seen, the truth 2 s later, stock, fine-tuned): fine-tuned
+  Cosmos moves the camera and the place correctly, where stock hardly moves or invents a car in a mall. But it smears, and people dissolve.
+- **Decision, by the rule set before the run:** a fine-tuned Cosmos with the past that stays near the copy level on real people is not used
+  as a dynamics model or teacher here.
 - The small forecast is about level with "everyone keeps their speed", which needs a person detector, depth and tracking that
   work perfectly. The forecast needs none of them, but marks more floor than it should (more ghosts).
 - Sandbox-only training does not carry over to people (36%). Half an hour of training on the robot's own kind of data does it.
@@ -188,7 +201,19 @@ depends on the plan, so one forecast of the surroundings can serve every plan.
   tasks and loses 10 (p < 0.001).
 - **From the four pictures alone** (dense probe, no exact distances): nothing moves 44%, forecast (sandbox-only) 75%, perfect foresight 78%;
   69 vs 8 tasks (p < 0.001). Static rooms 88% vs 87%. These are the sandbox's clean pictures; real photos: #25.
-- **Pending:** 200 new tasks (seeds 200000+), because the model was picked while looking at these 200.
+- The shipped model (sandbox + real) from the four pictures: 81% (physics 65%, nothing moves 44%, perfect foresight 78%).
+- **Confirmed on 200 new tasks** (seeds 200000+, run once, after the model was picked; pictures only, `fresh/*_cam`):
+
+| new tasks, pictures only | solved (95% CI) | collisions | timeouts |
+|---|---|---|---|
+| nothing moves | 51% (44-58%) | 87 | 11 |
+| plain physics | 58% (52-65%) | 66 | 17 |
+| **forecast** | **74% (67-79%)** | 35 | 18 |
+| perfect foresight | 72% (66-78%) | 37 | 18 |
+| static rooms: nothing moves / forecast | 80% / 86% (p = 0.013) | 10 / 3 | 29 / 26 |
+
+  Forecast vs nothing moves 55 vs 10 tasks, vs physics 40 vs 10 (both p < 0.001), vs perfect foresight 22 vs 20 (p = 0.88). 74% is
+  the number to quote from pictures; the 81-82% above is on tasks used to pick the model.
 
 **Limits:** the sandbox's balls and walkers are simple and it was trained on the same kind of motion it is tested on. Real
 people: #22 and #24.
