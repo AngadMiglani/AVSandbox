@@ -29,6 +29,11 @@ driving around makes its training data. The planner is unchanged. Success with t
 On 200 fresh ball tasks, run once after the model was picked and seeing only the sandbox's pictures: 51% -> **74%** (perfect
 foresight 72%). In the real places it hits 14 people instead of 38. It is still a simulated car, and recorded people don't step aside.
 Distances must be good to ~10%: from photos alone (~25% error) little of the gain is left, so a real car needs a lidar or depth cameras.
+A forecast trained with photo-like distance errors (`models/occ_forecast_robust.pt`) holds up better (55% instead of 42% at 25%
+error in the real places), but is not clearly better than assuming nothing moves (49%) there.
+
+**Next step:** put it on a real car: the RC car, a 2D lidar (for example an RPLIDAR C1, ~$70, ±3 cm, 10 scans/s), a camera
+for finding objects, and a small onboard computer. The forecast runs on a CPU, so no GPU is needed on the car.
 
 **Cosmos** had been shown a single still picture, so it couldn't know how anything moves. Shown 0.9 s of video and retrained, it
 puts a rolling ball in the right place 72% of the time up to 1 s ahead (before: 31%). On real people, even fine-tuned, it finds 22% of them 1-2 s
@@ -58,7 +63,41 @@ right: Cosmos.
 
 Renders of the real NuRec street scenes are not included: NVIDIA's dataset license doesn't allow redistributing them.
 
-## How it works: the full stack
+## How it works now: see all around, forecast, plan
+
+The car that drives among moving things. The planner, scorer and safety brake are the same as everywhere else in this
+repo; only what the car sees, and how it imagines the next 2 s, are new.
+
+```mermaid
+flowchart LR
+    subgraph IN["Inputs: on-board sensors only"]
+        SCAN["360 deg scan<br/>256 distances (four 90 deg cameras<br/>via the dense probe, or a lidar)"]
+        ODO["wheel encoder + gyro"]
+        CMD["typed command<br/>'go to the red backpack, then come back'"]
+    end
+    subgraph WM["World model (1.5 M params, 23 ms on CPU)"]
+        FC["occupancy forecast<br/>last 0.8 s of scans -> 10 maps<br/>of taken floor, 0.2 ... 2.0 s ahead"]
+    end
+    subgraph PLAN["Planning: sampling MPC"]
+        SAMP["96 candidate plans x 2 s"]
+        SCORE["cost: each plan checked against<br/>the forecast map at the matching time"]
+        SAFE["safety brake"]
+    end
+    OUT["steering, throttle"]
+    SCAN --> FC --> SCORE
+    ODO --> SAMP
+    CMD --> SAMP --> SCORE --> SAFE --> OUT
+```
+
+| step | what | code |
+|---|---|---|
+| sense | 256 distances all around; in the sandbox from four rendered 90 deg pictures (`models/dense_probe.pt`), on a real car best from a lidar | `perception/surround.py`, `perception/dense_probe.py` |
+| forecast | which floor will be taken 0.2 ... 2.0 s ahead (5 cm cells). Learns from the car's own later scans, so no labels are needed; one forecast serves all 96 plans because what *else* moves hardly depends on the plan | `worldmodel/occupancy.py`, `worldmodel/train_occ.py` |
+| compare | the same slot can hold "nothing moves", "plain physics" (things keep their speed), the forecast, or perfect foresight | `dynamics/surround.py` |
+| plan | the MPC, scorer and safety brake used by every model here | `planner/` |
+| command | a sentence becomes steps (go to / find / follow, come back, wait, forward N m); a sentence it can't parse is refused | `goals/command.py` |
+
+## Earlier: the camera-only stack
 
 The camera-only car, from sensors to motor commands. The loop runs at 20 Hz; with Cosmos the plan is recomputed
 every 0.5 s. No floor plan, goal coordinates or GPS reach the car.
@@ -189,7 +228,8 @@ The dynamics models tried, all through the same interface:
 |---|---|---|
 | bicycle (`dynamics/bicycle.py`) | states, exact physics | 100% on the 50 tasks |
 | learned MLP (`dynamics/learned_state.py`) | states; trained on 51 min of logged driving, using only inputs a real car has | 100%; open-loop error 1.4 / 2.9 / 6.4 cm at 0.5 / 1 / 2 s (true physics: 0.9 / 1.4 / 2.5 cm) |
-| Cosmos 3 (`dynamics/cosmos.py`) | camera video for each candidate; a small CNN probe reads obstacle distances from the imagined frames | zero-shot, camera only: 1/6 rooms (below no imagination, 2/6). With the floor plan it reached the corridor goal, but there the map made the decisions. Fine-tuning on sandbox clips: [COSMOS](docs/COSMOS.md) |
+| Cosmos 3 (`dynamics/cosmos.py`) | camera video for each candidate; a small CNN probe reads obstacle distances from the imagined frames | zero-shot, camera only: 1/6 rooms (below no imagination, 2/6). With the floor plan it reached the corridor goal, but there the map made the decisions. Shown 0.9 s of video (`history`) and fine-tuned: right on rolling balls up to 1 s ahead, not on real people. [COSMOS](docs/COSMOS.md) |
+| occupancy forecast (`dynamics/surround.py`, `--condition learned`) | which floor around the car will be taken over the next 2 s, from 360 deg scans | sandbox balls 43% -> 82% (200 tasks), real places 47% -> 65% (110 drives); see *Where it stands* |
 
 ### How the car sees obstacles: the probe
 
@@ -248,6 +288,8 @@ Behavior bugs found while driving the demos, each reproduced headlessly first an
   a start inside the margin no longer makes every plan a "collision"; only going deeper counts.
 - [Straight-line goal drove the camera-only car into the goal object](docs/BUGS.md#13-straight-line-goal-drove-the-car-into-the-goal-object):
   object goals now stop short of the object.
+- [Cosmos was shown one still frame, so it could never know how fast a ball rolls](docs/BUGS.md#22-cosmos-was-shown-one-still-frame-so-it-could-never-know-how-fast-a-ball-rolls):
+  it now sees the last 0.9 s of video.
 - [Cosmos fine-tune crashed at step 1000](docs/BUGS.md#11-10k-step-fine-tune-crashed-at-step-1000-lr-schedule-ran-out):
   the learning-rate schedule is now stretched to the run length.
 
@@ -277,7 +319,17 @@ python scripts/run_mpc.py --room doorway --policy outputs/ppo/lidar_map/final.zi
 
 python scripts/camera_only.py                                               # camera-only comparison (#9)
 python scripts/camera_only.py --conditions camera_reactive --goal object --seconds 120   # find the backpack (#11)
+
+# the world-model car (EXPERIMENTS #21-#25)
+python scripts/run_command.py "go to the red backpack, wait 2 seconds, then come back" --room task_100003 --movers 2 \
+    --video outputs/demo/cmd_movers.mp4                                     # typed command among rolling balls
+python scripts/camera_only.py --tasks 20 --task-seed 100000 --detector color --movers 2 \
+    --conditions surround_learned                                           # ball tasks (surround_now / _oracle to compare)
+python -m sandbox.worldmodel.train_occ data --n 1000 --out outputs/occ/sim_val --seed 900000   # forecast training data
 ```
+
+Real-place drives (EgoWalk recordings) and the 200-task benchmarks run on the cluster:
+`scripts/slurm/replay_run.sbatch`, `surround_bench.sbatch`, `occ_train.sbatch` ([COMPUTE](docs/COMPUTE.md)).
 
 Driving keys: arrows steer/throttle, space brakes, `N`/`P` cycle rooms, `G` random room, `R` reset, `B` toggles
 bump vs. terminate-on-collision, `[`/`]` change max throttle, click the map to set a goal. In Rerun, every step shows
@@ -307,7 +359,7 @@ sandbox/viz/          Rerun drawing, top-down raster, dream view
 sandbox/evaluation.py the fixed 50-task evaluation set
 cosmos_ft/            Cosmos 3 fine-tuning recipe for sandbox clips
 scripts/              demos, evaluation, data collection, training, slurm/ (cluster jobs)
-models/               small trained weights (MLP, probe)
+models/               small trained weights (MLP, probes, occupancy forecast incl. the error-robust one)
 tests/                pytest; one file per area + regression tests for logged bugs
 ```
 
